@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SmartShop Ranker</string>
+    <string name="accessibility_service_label">SmartShop Ranker Co-Pilot</string>
+    <string name="accessibility_service_description">Reads visible product prices, ratings, and sales metrics on Taobao, Amazon, and Flipkart when you trigger a scan, and displays a compact Pause/Capture overlay. Never accesses passwords, chats, or banking apps.</string>
+</resources>

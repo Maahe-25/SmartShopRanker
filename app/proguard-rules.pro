@@ -1,0 +1,2 @@
+-keep class com.smartshop.ranker.data.** { *; }
+-keep class com.google.mlkit.** { *; }
