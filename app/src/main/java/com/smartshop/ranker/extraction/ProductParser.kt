@@ -19,8 +19,9 @@ object ProductParser {
         "captcha", "robot check", "立即登录", "短信验证码登录"
     )
 
+
     private val priceRegex = Regex("""([¥￥₹$]|HK\$|RMB)\s*(\d{1,6}(?:,\d{3})*(?:\.\d{1,2})?)""")
-    private val parseSales = Regex("""(?:已售|月销|付款人数|售出)?\s*(\d+(?:\.\d+)?)\s*(万|萬|千)?\s*\+?\s*(?:人付款|人收货|件|笔|已售)""")
+    private val salesCnRegex = Regex("""(?:已售|月销|付款人数|售出)?\s*(\d+(?:\.\d+)?)\s*(万|萬|千)?\+?\s*(?:人付款|人收货|件|笔)""")
     private val salesCnPrefixRegex = Regex("""(?:已售|月销)\s*(\d+(?:\.\d+)?)\s*(万|萬|千)?\+?""")
     private val salesEnRegex = Regex("""(\d+(?:\.\d+)?)\s*([KkMm])?\+?\s*(?:bought|sold|orders)""", RegexOption.IGNORE_CASE)
 
