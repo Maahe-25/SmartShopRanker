@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import com.smartshop.ranker.domain.Marketplace
 import com.smartshop.ranker.domain.ProductCandidate
+import com.smartshop.ranker.extraction.ProductParser
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
@@ -57,7 +58,6 @@ object MarketplaceLauncher {
                 context.startActivity(intent)
                 return true
             } catch (_: ActivityNotFoundException) {
-                // Fall through to next rule
             }
         }
 
@@ -91,10 +91,10 @@ object MarketplaceLauncher {
                 context.startActivity(intent)
                 return true
             } catch (_: ActivityNotFoundException) {
-                // Try next fallback
             }
         }
 
-        return openSearch(context, candidate.marketplace, candidate.title.take(40))
+        val cleanQuery = ProductParser.cleanTitle(candidate.title).take(48).ifBlank { candidate.keyword }
+        return openSearch(context, candidate.marketplace, cleanQuery)
     }
 }

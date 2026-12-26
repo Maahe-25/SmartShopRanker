@@ -32,6 +32,7 @@ import com.smartshop.ranker.domain.Marketplace
 import com.smartshop.ranker.extraction.OcrScreenReader
 import com.smartshop.ranker.extraction.ProductParser
 import com.smartshop.ranker.extraction.TextBlock
+import com.smartshop.ranker.launcher.MarketplaceLauncher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,6 +56,7 @@ class ShopRankerAccessibilityService : AccessibilityService() {
     private var overlayRoot: LinearLayout? = null
     private var statusTextView: TextView? = null
     private var autoToggleButton: Button? = null
+    private var nextDeviceButton: Button? = null
     private var autoScanJob: Job? = null
 
     private var currentForegroundPackage: String = ""
@@ -67,7 +69,8 @@ class ShopRankerAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        repository = ProductRepository(AppDatabase.getInstance(applicationContext).productDao())
+        val db = AppDatabase.getInstance(applicationContext)
+        repository = ProductRepository(db.productDao(), db.queueDao())
         ocrReader = OcrScreenReader()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
@@ -118,6 +121,25 @@ class ShopRankerAccessibilityService : AccessibilityService() {
                         serviceScope.launch { captureCurrentScreenOnce() }
                     }
                     ScanCommand.PAUSE -> stopAutoScan(CoPilotState.PAUSED_MANUAL, "Paused")
+                    ScanCommand.NEXT_DEVICE -> {
+                        stopAutoScan(CoPilotState.PAUSED_MANUAL, "Advancing queue...")
+                        val (completedItem, nextItem) = ScanCoordinator.advanceQueue()
+                        if (completedItem != null) {
+                            withContext(Dispatchers.IO) {
+                                repository.markQueueItemCompleted(completedItem.id, true)
+                            }
+                        }
+                        if (nextItem != null) {
+                            MarketplaceLauncher.openSearch(
+                                applicationContext,
+                                ScanCoordinator.activeMarketplace.value,
+                                nextItem.searchQuery()
+                            )
+                        } else {
+                            ScanCoordinator.updateState(CoPilotState.IDLE, "All queued devices complete!")
+                            returnToRankerApp()
+                        }
+                    }
                     ScanCommand.STOP_AND_RETURN -> {
                         stopAutoScan(CoPilotState.IDLE, "Scan complete")
                         returnToRankerApp()
@@ -135,6 +157,12 @@ class ShopRankerAccessibilityService : AccessibilityService() {
         serviceScope.launch {
             ScanCoordinator.sessionCapturedCount.collect { count ->
                 refreshOverlayUi(ScanCoordinator.coPilotState.value, count)
+            }
+        }
+
+        serviceScope.launch {
+            ScanCoordinator.deviceQueue.collect { queue ->
+                nextDeviceButton?.visibility = if (queue.size > 1) View.VISIBLE else View.GONE
             }
         }
     }
@@ -185,7 +213,7 @@ class ShopRankerAccessibilityService : AccessibilityService() {
                 if (pagesScanned >= MAX_AUTO_SCROLL_PAGES) {
                     ScanCoordinator.updateState(
                         CoPilotState.PAUSED_MANUAL,
-                        "Reached $MAX_AUTO_SCROLL_PAGES pages — tap Auto for more or Rank"
+                        "Done ($MAX_AUTO_SCROLL_PAGES pg) — tap Next or Rank"
                     )
                     return@launch
                 }
@@ -208,13 +236,12 @@ class ShopRankerAccessibilityService : AccessibilityService() {
         val activeMarketplace = detectActiveMarketplace()
         val keyword = ScanCoordinator.activeKeyword.value.ifBlank { "Live Scan" }
 
-        // Layer 1: Fast Accessibility UI Tree Extraction
         val treeBlocks = collectAccessibilityBlocks()
         val captchaTrigger = ProductParser.detectCaptchaOrLogin(treeBlocks.map { it.text })
         if (captchaTrigger != null) {
             stopAutoScan(
                 CoPilotState.PAUSED_CAPTCHA,
-                "Verification detected ($captchaTrigger) — solve manually, then tap Auto"
+                "Verify ($captchaTrigger) — solve, then tap Auto"
             )
             return false
         }
@@ -223,7 +250,6 @@ class ShopRankerAccessibilityService : AccessibilityService() {
             ProductParser.parseScreenBlocks(treeBlocks, activeMarketplace, keyword)
         }
 
-        // Layer 2: Bundled ML Kit Chinese OCR Fallback for DinamicX / Canvas Views (API 30+)
         if (parsed.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val bitmap = captureScreenBitmapApi30()
             if (bitmap != null) {
@@ -235,7 +261,7 @@ class ShopRankerAccessibilityService : AccessibilityService() {
                     if (ocrCaptcha != null) {
                         stopAutoScan(
                             CoPilotState.PAUSED_CAPTCHA,
-                            "Verification detected via OCR — solve manually, then resume"
+                            "Verify via OCR — solve, then resume"
                         )
                         return false
                     }
@@ -387,7 +413,7 @@ class ShopRankerAccessibilityService : AccessibilityService() {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(22, 14, 22, 14)
+            setPadding(18, 12, 18, 12)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#E6111827"))
                 cornerRadius = 48f
@@ -398,21 +424,21 @@ class ShopRankerAccessibilityService : AccessibilityService() {
         val status = TextView(this).apply {
             text = "0 items"
             setTextColor(Color.WHITE)
-            textSize = 12f
-            setPadding(0, 0, 16, 0)
+            textSize = 11f
+            setPadding(0, 0, 12, 0)
         }
 
         fun makePillButton(label: String, bgHex: String, onClick: () -> Unit): Button {
             return Button(this).apply {
                 text = label
-                textSize = 11f
+                textSize = 10f
                 isAllCaps = false
                 setTextColor(Color.WHITE)
                 minWidth = 0
                 minimumWidth = 0
                 minHeight = 0
                 minimumHeight = 0
-                setPadding(20, 10, 20, 10)
+                setPadding(16, 8, 16, 8)
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor(bgHex))
                     cornerRadius = 32f
@@ -420,7 +446,7 @@ class ShopRankerAccessibilityService : AccessibilityService() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(6, 0, 6, 0) }
+                ).apply { setMargins(4, 0, 4, 0) }
                 setOnClickListener { onClick() }
             }
         }
@@ -435,6 +461,11 @@ class ShopRankerAccessibilityService : AccessibilityService() {
                 ScanCoordinator.sendCommand(ScanCommand.START_AUTO_SCAN)
             }
         }
+        val nextBtn = makePillButton("Next", "#F29900") {
+            ScanCoordinator.sendCommand(ScanCommand.NEXT_DEVICE)
+        }.apply {
+            visibility = if (ScanCoordinator.deviceQueue.value.size > 1) View.VISIBLE else View.GONE
+        }
         val rankBtn = makePillButton("Rank", "#D93025") {
             ScanCoordinator.sendCommand(ScanCommand.STOP_AND_RETURN)
         }
@@ -442,6 +473,7 @@ class ShopRankerAccessibilityService : AccessibilityService() {
         container.addView(status)
         container.addView(captureBtn)
         container.addView(autoBtn)
+        container.addView(nextBtn)
         container.addView(rankBtn)
 
         val params = WindowManager.LayoutParams(
@@ -460,15 +492,18 @@ class ShopRankerAccessibilityService : AccessibilityService() {
             overlayRoot = container
             statusTextView = status
             autoToggleButton = autoBtn
+            nextDeviceButton = nextBtn
         }
     }
 
     private fun refreshOverlayUi(state: CoPilotState, count: Int) {
+        val q = ScanCoordinator.deviceQueue.value
+        val qPrefix = if (q.size > 1) "${ScanCoordinator.queueIndex.value + 1}/${q.size} • " else ""
         statusTextView?.text = when (state) {
-            CoPilotState.SCANNING -> "Scanning ($count)"
+            CoPilotState.SCANNING -> "${qPrefix}Scan ($count)"
             CoPilotState.PAUSED_CAPTCHA -> "Verify! ($count)"
-            CoPilotState.PAUSED_MANUAL -> "Ready ($count)"
-            CoPilotState.IDLE -> "$count items"
+            CoPilotState.PAUSED_MANUAL -> "${qPrefix}Ready ($count)"
+            CoPilotState.IDLE -> "${qPrefix}$count items"
         }
         autoToggleButton?.text = if (state == CoPilotState.SCANNING) "Pause" else "Auto"
     }
@@ -479,6 +514,7 @@ class ShopRankerAccessibilityService : AccessibilityService() {
         overlayRoot = null
         statusTextView = null
         autoToggleButton = null
+        nextDeviceButton = null
     }
 
     private fun returnToRankerApp() {

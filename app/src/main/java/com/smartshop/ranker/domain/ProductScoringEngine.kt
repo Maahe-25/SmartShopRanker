@@ -50,14 +50,17 @@ data class ScoringWeights(
 data class HardFilters(
     val maxPrice: Double? = null,
     val minRating: Double = 4.0,
-    val minSales: Int = 20
+    val minSales: Int = 20,
+    val enableBaitPriceFilter: Boolean = true
 )
 
 data class ScoredProduct(
     val candidate: ProductCandidate,
     val finalScore: Double,
     val coveragePercent: Double,
-    val breakdown: Map<String, Double?>
+    val breakdown: Map<String, Double?>,
+    val isBaitPriceSuspect: Boolean = false,
+    val specMatchPercent: Int? = null
 )
 
 data class RejectedProduct(
@@ -84,10 +87,25 @@ object ProductScoringEngine {
         return round(value * factor) / factor
     }
 
+    private fun median(values: List<Double>): Double {
+        if (values.isEmpty()) return 0.0
+        val sorted = values.sorted()
+        val mid = sorted.size / 2
+        return if (sorted.size % 2 == 0) (sorted[mid - 1] + sorted[mid]) / 2.0 else sorted[mid]
+    }
+
+    fun computeSpecMatchPercent(title: String, requiredSpecTokens: List<String>): Int? {
+        if (requiredSpecTokens.isEmpty()) return null
+        val lowerTitle = title.lowercase()
+        val hits = requiredSpecTokens.count { lowerTitle.contains(it) }
+        return ((hits.toDouble() / requiredSpecTokens.size) * 100.0).toInt()
+    }
+
     fun rank(
         candidates: List<ProductCandidate>,
         weights: ScoringWeights = ScoringWeights(),
         filters: HardFilters = HardFilters(),
+        requiredSpecTokens: List<String> = emptyList(),
         priorRating: Double = 4.2,
         priorStrength: Double = 25.0,
         salesAnchor: Double = 100_000.0,
@@ -123,13 +141,21 @@ object ProductScoringEngine {
             return RankingResult(emptyList(), rejected)
         }
 
-        val minPrice = eligible.minOf { it.totalPrice }
+        val medianPrice = median(eligible.map { it.totalPrice })
+        val baitFloor = if (filters.enableBaitPriceFilter && eligible.size >= 4) medianPrice * 0.40 else 0.0
+
+        val nonBaitMinPrice = eligible
+            .filter { it.totalPrice >= baitFloor }
+            .minOfOrNull { it.totalPrice }
+            ?: eligible.minOf { it.totalPrice }
+
         val logSalesAnchor = log10(1.0 + salesAnchor)
         val logReviewsAnchor = log10(1.0 + reviewsAnchor)
         val totalPossibleWeight = weights.totalWeight()
 
         val scored = eligible.map { c ->
-            val sPrice = clamp01(minPrice / c.totalPrice)
+            val isBait = filters.enableBaitPriceFilter && eligible.size >= 4 && c.totalPrice < baitFloor
+            val sPrice = clamp01(nonBaitMinPrice / c.totalPrice)
 
             val sRating = c.rating?.let { r ->
                 val nConf = c.reviewCount
@@ -183,16 +209,24 @@ object ProductScoringEngine {
 
             val coverage = if (totalPossibleWeight > 0.0) activeWeight / totalPossibleWeight else 0.0
             val base = if (activeWeight > 0.0) weightedSum / activeWeight else 0.0
-            val finalScore = base * (1.0 - coveragePenaltyAlpha * (1.0 - coverage)) * 100.0
+            var finalScore = base * (1.0 - coveragePenaltyAlpha * (1.0 - coverage)) * 100.0
+
+            val specMatchPct = computeSpecMatchPercent(c.title, requiredSpecTokens)
+            if (isBait) {
+                finalScore *= 0.70 // Demote suspected bait-price/accessory SKUs
+            }
 
             ScoredProduct(
                 candidate = c,
                 finalScore = roundTo(finalScore, 2),
                 coveragePercent = roundTo(coverage * 100.0, 1),
-                breakdown = breakdown
+                breakdown = breakdown,
+                isBaitPriceSuspect = isBait,
+                specMatchPercent = specMatchPct
             )
         }.sortedWith(
             compareByDescending<ScoredProduct> { it.finalScore }
+                .thenByDescending { it.specMatchPercent ?: -1 }
                 .thenByDescending { it.coveragePercent }
                 .thenBy { it.candidate.totalPrice }
         )

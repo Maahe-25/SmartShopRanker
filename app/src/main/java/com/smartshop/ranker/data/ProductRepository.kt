@@ -1,18 +1,37 @@
 package com.smartshop.ranker.data
 
+import com.smartshop.ranker.domain.DeviceSpecItem
 import com.smartshop.ranker.domain.ProductCandidate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-class ProductRepository(private val dao: ProductDao) {
+class ProductRepository(
+    private val dao: ProductDao,
+    private val queueDao: QueueDao? = null
+) {
 
     val allProducts: Flow<List<ProductCandidate>> =
         dao.observeAll().map { entities -> entities.map { it.toDomain() } }
 
-    /**
-     * Merges newly observed non-null metrics onto an existing duplicate listing without ever
-     * overwriting known values with nulls or fabricating dummy numbers.
-     */
+    val queueItems: Flow<List<DeviceSpecItem>>? =
+        queueDao?.observeQueue()?.map { entities -> entities.map { it.toDomain() } }
+
+    suspend fun replaceQueue(items: List<DeviceSpecItem>) {
+        queueDao?.clearQueue()
+        queueDao?.insertAll(items.map { QueueItemEntity.fromDomain(it) })
+    }
+
+    suspend fun getSavedQueue(): List<DeviceSpecItem> =
+        queueDao?.getAllQueue()?.map { it.toDomain() }.orEmpty()
+
+    suspend fun markQueueItemCompleted(id: Long, completed: Boolean) {
+        if (id > 0L) queueDao?.markCompleted(id, completed)
+    }
+
+    suspend fun clearQueue() {
+        queueDao?.clearQueue()
+    }
+
     suspend fun saveOrMerge(candidate: ProductCandidate): Boolean {
         val incoming = ProductEntity.fromDomain(candidate)
         val existing = dao.findByDedupKey(incoming.dedupKey)

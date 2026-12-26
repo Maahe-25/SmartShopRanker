@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,6 +47,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -62,10 +65,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.smartshop.ranker.domain.DeviceSpecItem
 import com.smartshop.ranker.domain.HardFilters
 import com.smartshop.ranker.domain.Marketplace
 import com.smartshop.ranker.domain.ProductCandidate
-import com.smartshop.ranker.domain.RejectedProduct
+import com.smartshop.ranker.domain.RankingResult
 import com.smartshop.ranker.domain.ScoredProduct
 import com.smartshop.ranker.domain.ScoringWeights
 import com.smartshop.ranker.launcher.MarketplaceLauncher
@@ -82,9 +86,20 @@ fun MainScreen(viewModel: MainViewModel) {
     val weights by viewModel.weights.collectAsState()
     val filters by viewModel.filters.collectAsState()
     val ranking by viewModel.rankingResult.collectAsState()
+    val groupedTop10 by viewModel.groupedTop10ByDevice.collectAsState()
     val feedback by viewModel.feedbackBanner.collectAsState()
     val serviceConnected by ScanCoordinator.serviceConnected.collectAsState()
     val serviceStatus by ScanCoordinator.statusMessage.collectAsState()
+    val deviceQueue by ScanCoordinator.deviceQueue.collectAsState()
+    val queueIndex by ScanCoordinator.queueIndex.collectAsState()
+
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.importDeviceListFromUri(uri)
+        }
+    }
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -94,7 +109,7 @@ fun MainScreen(viewModel: MainViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("SmartShop Ranker") },
+                title = { Text("SmartShop Ranker v2.1") },
                 actions = {
                     if (selectedTab == 1 && totalCount > 0) {
                         IconButton(onClick = { viewModel.clearAllProducts() }) {
@@ -113,13 +128,13 @@ fun MainScreen(viewModel: MainViewModel) {
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     icon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    label = { Text("Scan & Weights") }
+                    label = { Text("Scan & Queue") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     icon = { Icon(Icons.Default.Check, contentDescription = null) },
-                    label = { Text("Ranked ($totalCount)") }
+                    label = { Text("Top 10 ($totalCount)") }
                 )
             }
         }
@@ -165,9 +180,18 @@ fun MainScreen(viewModel: MainViewModel) {
                     amazonDomain = amazonDomain,
                     weights = weights,
                     filters = filters,
+                    deviceQueue = deviceQueue,
+                    queueIndex = queueIndex,
                     onKeywordChange = viewModel::setKeyword,
                     onMarketplaceChange = viewModel::setMarketplace,
                     onAmazonDomainChange = viewModel::setAmazonDomain,
+                    onImportList = { filePicker.launch(arrayOf("text/*", "text/csv", "text/comma-separated-values")) },
+                    onClearQueue = viewModel::clearQueue,
+                    onStartQueue = {
+                        val item = ScanCoordinator.currentQueueItem() ?: return@ScanAndConfigTab
+                        ScanCoordinator.prepareSession(marketplace, item.name)
+                        MarketplaceLauncher.openSearch(context, marketplace, item.searchQuery(), amazonDomain)
+                    },
                     onLaunchScan = {
                         ScanCoordinator.prepareSession(marketplace, keyword)
                         MarketplaceLauncher.openSearch(context, marketplace, keyword, amazonDomain)
@@ -177,10 +201,9 @@ fun MainScreen(viewModel: MainViewModel) {
                     onResetWeights = viewModel::resetWeights
                 )
             } else {
-                RankedResultsTab(
+                GroupedTop10Tab(
                     context = context,
-                    ranked = ranking.ranked,
-                    rejected = ranking.rejected,
+                    grouped = groupedTop10,
                     onDelete = viewModel::deleteProduct,
                     onOpenAddDialog = { showAddDialog = true }
                 )
@@ -212,9 +235,14 @@ private fun ScanAndConfigTab(
     amazonDomain: String,
     weights: ScoringWeights,
     filters: HardFilters,
+    deviceQueue: List<DeviceSpecItem>,
+    queueIndex: Int,
     onKeywordChange: (String) -> Unit,
     onMarketplaceChange: (Marketplace) -> Unit,
     onAmazonDomainChange: (String) -> Unit,
+    onImportList: () -> Unit,
+    onClearQueue: () -> Unit,
+    onStartQueue: () -> Unit,
     onLaunchScan: () -> Unit,
     onUpdateFilters: ((HardFilters) -> HardFilters) -> Unit,
     onUpdateWeights: ((ScoringWeights) -> ScoringWeights) -> Unit,
@@ -256,7 +284,7 @@ private fun ScanAndConfigTab(
                     text = if (serviceConnected) {
                         serviceStatus
                     } else {
-                        "Android 13–16 blocks sideloaded Accessibility services until unlocked: (1) Tap Accessibility and try toggling SmartShop Ranker once to trigger the block, (2) Tap App Info -> three dots -> Allow restricted settings, (3) Return and toggle ON."
+                        "Android 13–16 blocks sideloaded Accessibility services until unlocked: (1) Tap Accessibility and try toggling SmartShop Ranker once, (2) Tap App Info -> three dots -> Allow restricted settings, (3) Return and toggle ON."
                     },
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -285,7 +313,50 @@ private fun ScanAndConfigTab(
 
         ElevatedCard {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("1. Launch Marketplace Scan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Batch Device Queue (Saved)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (deviceQueue.isNotEmpty()) {
+                        TextButton(onClick = onClearQueue) { Text("Clear") }
+                    }
+                }
+                Text(
+                    text = "Format: device_name, specs, max_price, min_sales. Progress is saved in Room DB.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onImportList, modifier = Modifier.weight(1f)) {
+                        Text("Import List")
+                    }
+                    Button(
+                        onClick = onStartQueue,
+                        enabled = deviceQueue.isNotEmpty(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            if (deviceQueue.isEmpty()) "Start Queue"
+                            else "Resume (${queueIndex + 1}/${deviceQueue.size})"
+                        )
+                    }
+                }
+                if (deviceQueue.isNotEmpty()) {
+                    val current = deviceQueue.getOrNull(queueIndex)
+                    val doneCount = deviceQueue.count { it.completed }
+                    Text(
+                        text = "Next: ${current?.name ?: "Done"} ($doneCount completed)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
+        ElevatedCard {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("1. Single Marketplace Scan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Marketplace.entries.forEach { mp ->
                         FilterChip(
@@ -299,7 +370,7 @@ private fun ScanAndConfigTab(
                     OutlinedTextField(
                         value = amazonDomain,
                         onValueChange = onAmazonDomainChange,
-                        label = { Text("Amazon Store Domain (e.g. www.amazon.com / www.amazon.in)") },
+                        label = { Text("Amazon Store Domain") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -348,6 +419,17 @@ private fun ScanAndConfigTab(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Bait-Price Guard (<40% median)", style = MaterialTheme.typography.bodySmall)
+                    Switch(
+                        checked = filters.enableBaitPriceFilter,
+                        onCheckedChange = { checked -> onUpdateFilters { it.copy(enableBaitPriceFilter = checked) } }
                     )
                 }
                 Text("Min Rating: ${String.format(Locale.US, "%.1f", filters.minRating)} ★")
@@ -401,14 +483,13 @@ private fun WeightSliderRow(label: String, value: Double, onChange: (Double) -> 
 }
 
 @Composable
-private fun RankedResultsTab(
+private fun GroupedTop10Tab(
     context: Context,
-    ranked: List<ScoredProduct>,
-    rejected: List<RejectedProduct>,
+    grouped: Map<String, RankingResult>,
     onDelete: (Long) -> Unit,
     onOpenAddDialog: () -> Unit
 ) {
-    if (ranked.isEmpty() && rejected.isEmpty()) {
+    if (grouped.isEmpty()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -416,14 +497,10 @@ private fun RankedResultsTab(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = "No Scanned Products Yet",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
+            Text("No Scanned Products Yet", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Zero dummy listings are bundled. Launch a live scan from the Scan tab, share a product from Taobao/Amazon/Flipkart, or add a real listing manually.",
+                "Import a CSV/TXT device list or run a single scan to see your Top 10 ranked listings per device.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(16.dp))
@@ -444,49 +521,23 @@ private fun RankedResultsTab(
     ) {
         item { Spacer(Modifier.height(6.dp)) }
 
-        itemsIndexed(ranked, key = { _, item -> item.candidate.id }) { index, item ->
-            RankedProductCard(
-                rankPosition = index + 1,
-                scored = item,
-                onOpenApp = { MarketplaceLauncher.openProduct(context, item.candidate) },
-                onDelete = { onDelete(item.candidate.id) }
-            )
-        }
-
-        if (rejected.isNotEmpty()) {
-            item {
-                Spacer(Modifier.height(8.dp))
+        grouped.forEach { (deviceName, result) ->
+            item(key = "header_$deviceName") {
                 Text(
-                    text = "Filtered Out by Hard Cutoffs (${rejected.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.error,
-                    fontWeight = FontWeight.Bold
+                    text = "Device: $deviceName — Top ${result.ranked.size}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
                 )
             }
-            itemsIndexed(rejected, key = { _, rej -> "rej_${rej.candidate.id}" }) { _, rej ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(rej.candidate.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                            Text(
-                                text = "${rej.candidate.currencySymbol}${rej.candidate.totalPrice} • ${rej.reasons.joinToString(", ")}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                        IconButton(onClick = { onDelete(rej.candidate.id) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete")
-                        }
-                    }
-                }
+            itemsIndexed(result.ranked, key = { _, item -> "ranked_${deviceName}_${item.candidate.id}" }) { index, item ->
+                RankedProductCard(
+                    rankPosition = index + 1,
+                    scored = item,
+                    onOpenApp = { MarketplaceLauncher.openProduct(context, item.candidate) },
+                    onDelete = { onDelete(item.candidate.id) }
+                )
             }
         }
 
@@ -520,6 +571,27 @@ private fun RankedProductCard(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold
                 )
+            }
+
+            if (scored.isBaitPriceSuspect || scored.specMatchPercent != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (scored.isBaitPriceSuspect) {
+                        Text(
+                            text = "⚠ Low/Bait-Price Suspect",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    scored.specMatchPercent?.let { pct ->
+                        Text(
+                            text = "Spec Match: $pct%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
 
             Text(

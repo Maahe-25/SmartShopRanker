@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import com.smartshop.ranker.domain.DeviceSpecItem
 import com.smartshop.ranker.domain.Marketplace
 import com.smartshop.ranker.domain.ProductCandidate
 import kotlinx.coroutines.flow.Flow
@@ -54,7 +55,7 @@ data class ProductEntity(
     companion object {
         fun fromDomain(c: ProductCandidate): ProductEntity {
             val normalizedTitle = c.title.lowercase().replace(Regex("\\s+"), "").take(28)
-            val key = "${c.marketplace.name}_${normalizedTitle}_${c.totalPrice.toInt()}"
+            val key = "${c.marketplace.name}_${c.keyword.lowercase().take(16)}_${normalizedTitle}_${c.totalPrice.toInt()}"
             return ProductEntity(
                 id = c.id,
                 dedupKey = key,
@@ -77,6 +78,36 @@ data class ProductEntity(
     }
 }
 
+@Entity(tableName = "device_queue")
+data class QueueItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val specs: String,
+    val maxPrice: Double?,
+    val minSales: Int?,
+    val completed: Boolean = false
+) {
+    fun toDomain(): DeviceSpecItem = DeviceSpecItem(
+        id = id,
+        name = name,
+        specs = specs,
+        maxPrice = maxPrice,
+        minSales = minSales,
+        completed = completed
+    )
+
+    companion object {
+        fun fromDomain(item: DeviceSpecItem): QueueItemEntity = QueueItemEntity(
+            id = item.id,
+            name = item.name,
+            specs = item.specs,
+            maxPrice = item.maxPrice,
+            minSales = item.minSales,
+            completed = item.completed
+        )
+    }
+}
+
 @Dao
 interface ProductDao {
     @Query("SELECT * FROM products ORDER BY capturedAtMillis DESC")
@@ -95,9 +126,28 @@ interface ProductDao {
     suspend fun clearAll()
 }
 
-@Database(entities = [ProductEntity::class], version = 1, exportSchema = false)
+@Dao
+interface QueueDao {
+    @Query("SELECT * FROM device_queue ORDER BY id ASC")
+    fun observeQueue(): Flow<List<QueueItemEntity>>
+
+    @Query("SELECT * FROM device_queue ORDER BY id ASC")
+    suspend fun getAllQueue(): List<QueueItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<QueueItemEntity>)
+
+    @Query("UPDATE device_queue SET completed = :done WHERE id = :id")
+    suspend fun markCompleted(id: Long, done: Boolean)
+
+    @Query("DELETE FROM device_queue")
+    suspend fun clearQueue()
+}
+
+@Database(entities = [ProductEntity::class, QueueItemEntity::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun productDao(): ProductDao
+    abstract fun queueDao(): QueueDao
 
     companion object {
         @Volatile
@@ -109,7 +159,10 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "smartshop_ranker.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
             }
     }
 }

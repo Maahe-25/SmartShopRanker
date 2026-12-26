@@ -1,5 +1,6 @@
 package com.smartshop.ranker.service
 
+import com.smartshop.ranker.domain.DeviceSpecItem
 import com.smartshop.ranker.domain.Marketplace
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ enum class ScanCommand {
     START_AUTO_SCAN,
     CAPTURE_CURRENT_SCREEN,
     PAUSE,
+    NEXT_DEVICE,
     STOP_AND_RETURN
 }
 
@@ -35,6 +37,12 @@ object ScanCoordinator {
     private val _activeMarketplace = MutableStateFlow(Marketplace.TAOBAO)
     val activeMarketplace: StateFlow<Marketplace> = _activeMarketplace.asStateFlow()
 
+    private val _deviceQueue = MutableStateFlow<List<DeviceSpecItem>>(emptyList())
+    val deviceQueue: StateFlow<List<DeviceSpecItem>> = _deviceQueue.asStateFlow()
+
+    private val _queueIndex = MutableStateFlow(0)
+    val queueIndex: StateFlow<Int> = _queueIndex.asStateFlow()
+
     private val _sessionCapturedCount = MutableStateFlow(0)
     val sessionCapturedCount: StateFlow<Int> = _sessionCapturedCount.asStateFlow()
 
@@ -49,6 +57,43 @@ object ScanCoordinator {
         if (!connected) {
             _coPilotState.value = CoPilotState.IDLE
             _statusMessage.value = "Accessibility Service disconnected"
+        }
+    }
+
+    fun setQueue(items: List<DeviceSpecItem>, startIndex: Int? = null) {
+        _deviceQueue.value = items
+        val resumeIdx = startIndex ?: items.indexOfFirst { !it.completed }.takeIf { it >= 0 } ?: 0
+        _queueIndex.value = resumeIdx.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+        if (items.isNotEmpty()) {
+            _activeKeyword.value = items[_queueIndex.value].name
+        }
+    }
+
+    fun clearQueue() {
+        _deviceQueue.value = emptyList()
+        _queueIndex.value = 0
+    }
+
+    fun currentQueueItem(): DeviceSpecItem? {
+        val list = _deviceQueue.value
+        val idx = _queueIndex.value
+        return if (idx in list.indices) list[idx] else null
+    }
+
+    fun advanceQueue(): Pair<DeviceSpecItem?, DeviceSpecItem?> {
+        val list = _deviceQueue.value
+        val current = currentQueueItem()
+        val nextIdx = _queueIndex.value + 1
+        return if (nextIdx in list.indices) {
+            _queueIndex.value = nextIdx
+            val next = list[nextIdx]
+            _activeKeyword.value = next.name
+            _sessionCapturedCount.value = 0
+            _coPilotState.value = CoPilotState.PAUSED_MANUAL
+            _statusMessage.value = "Queue ${nextIdx + 1}/${list.size}: ${next.name}"
+            current to next
+        } else {
+            current to null
         }
     }
 

@@ -19,8 +19,12 @@ object ProductParser {
         "captcha", "robot check", "立即登录", "短信验证码登录"
     )
 
-    private val priceRegex = Regex("""([¥￥₹$]|HK\$|RMB)\s*(\d{1,6}(?:,\d{3})*(?:\.\d{1,2})?)""")
-    private val salesCnRegex = Regex("""(?:已售|月销|付款人数|售出)?\s*(\d+(?:\.\d+)?)\s*(万|萬|千)?\s*\+?\s*(?:人付款|人收货|件|笔|已售)""")
+    private val promoNoiseRegex = Regex(
+        """(?i)\b(YEAR END SALE|TMALL|FREE SHIPPING|FLASH SALE|SUPER DEAL|SPONSORED|AD)\b|天猫|包邮|广告|热卖|限时"""
+    )
+
+    private val priceRegex = Regex("""(HK\$|RMB|[¥￥₹$])\s*(\d{1,6}(?:,\d{3})*(?:\.\d{1,2})?)""")
+    private val salesCnRegex = Regex("""(?:已售|月销|付款人数|售出)?\s*(\d+(?:\.\d+)?)\s*(万|萬|千)?\+?\s*(?:人付款|人收货|件|笔)""")
     private val salesCnPrefixRegex = Regex("""(?:已售|月销)\s*(\d+(?:\.\d+)?)\s*(万|萬|千)?\+?""")
     private val salesEnRegex = Regex("""(\d+(?:\.\d+)?)\s*([KkMm])?\+?\s*(?:bought|sold|orders)""", RegexOption.IGNORE_CASE)
 
@@ -36,6 +40,14 @@ object ProductParser {
     fun detectCaptchaOrLogin(lines: List<String>): String? {
         val joined = lines.joinToString(" ").lowercase()
         return captchaTriggers.firstOrNull { joined.contains(it.lowercase()) }
+    }
+
+    fun cleanTitle(rawTitle: String): String {
+        return rawTitle
+            .replace(promoNoiseRegex, " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(120)
     }
 
     fun parseScreenBlocks(
@@ -168,7 +180,7 @@ object ProductParser {
 
         val lines = cleaned.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val (currency, price) = parsePrice(cleaned) ?: return null
-        val title = extractBestTitle(lines) ?: cleaned.take(60)
+        val title = extractBestTitle(lines) ?: cleanTitle(cleaned.take(60))
         val url = urlRegex.find(cleaned)?.value
         val itemId = taobaoItemIdRegex.find(cleaned)?.groupValues?.getOrNull(1)
 
@@ -197,7 +209,7 @@ object ProductParser {
     }
 
     fun parseSales(text: String): Int? {
-        val m1 = salesCnRegex.find(text) ?: salesCnPrefixRegex.find(text)
+        val m1 = salesCnPrefixRegex.find(text) ?: salesCnRegex.find(text)
         if (m1 != null) {
             val base = m1.groupValues[1].toDoubleOrNull() ?: return null
             val mult = when (m1.groupValues[2]) {
@@ -273,7 +285,7 @@ object ProductParser {
     private fun extractBestTitle(lines: List<String>): String? {
         return lines
             .asSequence()
-            .map { it.trim() }
+            .map { cleanTitle(it) }
             .filter { line ->
                 line.length >= 6 &&
                     !priceRegex.matches(line) &&
@@ -282,8 +294,7 @@ object ProductParser {
                     !line.startsWith("http", ignoreCase = true) &&
                     !line.contains("人付款") &&
                     !line.contains("已售") &&
-                    !line.equals("广告", ignoreCase = true) &&
-                    !line.equals("Sponsored", ignoreCase = true)
+                    !line.contains("Buy 2 get", ignoreCase = true)
             }
             .maxByOrNull { it.length }
             ?.take(120)
