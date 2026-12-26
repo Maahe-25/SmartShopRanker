@@ -61,8 +61,8 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.coroutines.play-services)
-    implementation(libs.mlkit.text-recognition-chinese)
+    implementation(libs.kotlinx.coroutines.play.services)
+    implementation(libs.mlkit.text.recognition.chinese)
 
     testImplementation(libs.junit)
     debugImplementation(libs.androidx.compose.ui.tooling)
