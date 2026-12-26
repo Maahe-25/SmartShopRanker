@@ -19,7 +19,7 @@ data class DeviceSpecItem(
     }
 
     fun specTokens(): List<String> {
-        return specs.split(Regex("[\s,;/+|]+"))
+        return specs.split(Regex("[\\s,;/+|]+"))
             .map { it.trim().lowercase() }
             .filter { it.length >= 2 }
             .distinct()
