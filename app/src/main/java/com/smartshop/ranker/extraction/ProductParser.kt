@@ -95,7 +95,7 @@ object ProductParser {
         return results.distinctBy { it.itemId ?: "${it.title.take(32)}_${it.totalPrice}" }
     }
 
-    private fun parseSingleCard(lines: List<String>, marketplace: Marketplace, keyword: String): ProductCandidate? {
+    internal fun parseSingleCard(lines: List<String>, marketplace: Marketplace, keyword: String): ProductCandidate? {
         val joined = lines.joinToString("\n")
         val (currency, price) = parsePrice(joined) ?: return null
         if (price <= 0.0) return null
