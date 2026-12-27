@@ -104,7 +104,10 @@ fun SmartShopV40Screen() {
 
     val messages = remember {
         mutableStateListOf(
-            ChatMessage(false, "Hi! Tell me what to find (e.g. "find waterproof jacket under HK$120"). Offline-first — I scan Taobao, Amazon & Flipkart, filter scams, and give you one Final Pick.")
+            ChatMessage(
+                false,
+                "Hi! Tell me what to find (e.g. \"find waterproof jacket under HK$120\"). Offline-first — I scan Taobao, Amazon & Flipkart, filter scams, and give you one Final Pick."
+            )
         )
     }
 
@@ -139,7 +142,10 @@ fun SmartShopV40Screen() {
         when (val action = RuleRouter.route(text)) {
             is RouteAction.ExportCsv -> {
                 if (audit.top20.isNotEmpty()) GeminiBridge.exportAndShareCsv(context, audit.top20)
-                messages += ChatMessage(false, if (audit.top20.isNotEmpty()) "Exported Top ${audit.top20.size} CSV (schema v${GeminiBridge.CSV_SCHEMA_VERSION})." else "Nothing to export yet.")
+                messages += ChatMessage(
+                    false,
+                    if (audit.top20.isNotEmpty()) "Exported Top ${audit.top20.size} CSV (schema v${GeminiBridge.CSV_SCHEMA_VERSION})." else "Nothing to export yet."
+                )
             }
             is RouteAction.CompareTop3 -> {
                 showCompare = true
@@ -147,11 +153,18 @@ fun SmartShopV40Screen() {
             }
             is RouteAction.ShowCheapest -> {
                 val c = audit.top20.minByOrNull { it.candidate.landedCostHkd }
-                messages += ChatMessage(false, c?.let { "Cheapest non-bait: ${it.candidate.title.take(45)} at HK$${it.candidate.landedCostHkd.toInt()} [${it.candidate.marketplace.displayName}]." } ?: "No items yet.")
+                messages += ChatMessage(
+                    false,
+                    c?.let { "Cheapest non-bait: ${it.candidate.title.take(45)} at HK$${it.candidate.landedCostHkd.toInt()} [${it.candidate.marketplace.displayName}]." }
+                        ?: "No items yet."
+                )
             }
             is RouteAction.ShowFiltered -> {
                 showFiltered = true
-                messages += ChatMessage(false, "Filtered out ${audit.rejectedTotal} items: ${audit.rejectedCountsByReason.entries.joinToString { "${it.key}: ${it.value}" }}")
+                messages += ChatMessage(
+                    false,
+                    "Filtered out ${audit.rejectedTotal} items: ${audit.rejectedCountsByReason.entries.joinToString { "${it.key}: ${it.value}" }}"
+                )
             }
             is RouteAction.StopScan -> {
                 SmartShopAccessibilityService.stopScan()
@@ -161,7 +174,9 @@ fun SmartShopV40Screen() {
                 val target = audit.top20.getOrNull(action.rank - 1)?.candidate
                 val url = target?.productUrl
                 if (!url.isNullOrBlank()) {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) }
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                    }
                 } else {
                     messages += ChatMessage(false, "No direct link saved for #${action.rank} yet.")
                 }
@@ -183,9 +198,18 @@ fun SmartShopV40Screen() {
                 val c = audit.top20.getOrNull(action.rank - 1)?.candidate
                 if (c != null) {
                     scope.launch {
-                        db.dao().upsertWatch(WatchlistEntity("${c.marketplace.name}_${c.itemId ?: c.title.take(24)}", c.title, c.marketplace.name, c.landedCostHkd, c.landedCostHkd, c.productUrl))
+                        db.dao().upsertWatch(
+                            WatchlistEntity(
+                                "${c.marketplace.name}_${c.itemId ?: c.title.take(24)}",
+                                c.title,
+                                c.marketplace.name,
+                                c.landedCostHkd,
+                                c.landedCostHkd,
+                                c.productUrl
+                            )
+                        )
                     }
-                    messages += ChatMessage(false, "Added "${c.title.take(30)}" to your watchlist for price drops.")
+                    messages += ChatMessage(false, "Added \"${c.title.take(30)}\" to your watchlist for price drops.")
                 }
             }
             is RouteAction.StartScan -> {
@@ -194,11 +218,14 @@ fun SmartShopV40Screen() {
                     messages += ChatMessage(false, "Enable Accessibility first using the chip at the top so I can open Taobao/Amazon/Flipkart automatically.")
                 } else {
                     SmartShopAccessibilityService.startScan(action.query, Marketplace.entries, perMp = 50)
-                    messages += ChatMessage(false, "Scanning Taobao → Amazon → Flipkart for "${action.query}". I'll merge results into one Top-20 list.")
+                    messages += ChatMessage(false, "Scanning Taobao → Amazon → Flipkart for \"${action.query}\". I'll merge results into one Top-20 list.")
                 }
             }
             is RouteAction.GeneralChat -> {
-                messages += ChatMessage(false, "Try: "find jacket under HK$120", "compare", "cheapest", "filtered", "ask seller", or "export csv".")
+                messages += ChatMessage(
+                    false,
+                    "Try: \"find jacket under HK$120\", \"compare\", \"cheapest\", \"filtered\", \"ask seller\", or \"export csv\"."
+                )
             }
         }
         input = ""
@@ -225,7 +252,12 @@ fun SmartShopV40Screen() {
                     onClick = {
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
                     },
-                    label = { Text(if (bound) "Accessibility: ON" else "Accessibility: OFF", color = if (bound) Color(0xFF1B5E20) else Color(0xFFB71C1C)) }
+                    label = {
+                        Text(
+                            if (bound) "Accessibility: ON" else "Accessibility: OFF",
+                            color = if (bound) Color(0xFF1B5E20) else Color(0xFFB71C1C)
+                        )
+                    }
                 )
                 AssistChip(
                     onClick = { scope.launch { ModelManager.downloadResumable(context) } },
@@ -253,7 +285,10 @@ fun SmartShopV40Screen() {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text("🎯 FINAL PICK [${c.marketplace.displayName}]", fontWeight = FontWeight.Bold, color = Color(0xFF4A148C))
                         Text(c.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                        Text("HK$${c.landedCostHkd.toInt()} landed • ${c.rating ?: "N/A"}★ • ${c.salesVolume ?: "N/A"} sold • Risk ${c.riskTier} • Conf ${c.confidence}", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "HK$${c.landedCostHkd.toInt()} landed • ${c.rating ?: "N/A"}★ • ${c.salesVolume ?: "N/A"} sold • Risk ${c.riskTier} • Conf ${c.confidence}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                         Text(finalPick.plainEnglishVerdict, style = MaterialTheme.typography.bodySmall)
 
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -283,7 +318,11 @@ fun SmartShopV40Screen() {
 
                         if (showCompare && audit.top20.size >= 2) {
                             val second = audit.top20[1]
-                            Text(IntelligenceSuite.compareDeltaSummary(finalPick, second), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                IntelligenceSuite.compareDeltaSummary(finalPick, second),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
