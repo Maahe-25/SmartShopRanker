@@ -4,8 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.FileProvider
 import com.smartshop.ranker.domain.DeviceQueueItem
 import com.smartshop.ranker.domain.IntelligenceReport
+import java.io.File
 
 object GeminiBridge {
 
@@ -39,6 +41,27 @@ object GeminiBridge {
         return (listOf(header) + rows).joinToString("\n")
     }
 
+    fun exportCsvFile(context: Context, grouped: Map<String, List<IntelligenceReport>>): File {
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val file = File(dir, "smartshop_top20_${System.currentTimeMillis()}.csv")
+        file.writeText(buildBatchCsv(grouped), Charsets.UTF_8)
+        return file
+    }
+
+    fun shareCsvFile(context: Context, grouped: Map<String, List<IntelligenceReport>>) {
+        val file = exportCsvFile(context, grouped)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(intent, "Export Top 20 CSV").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    }
+
     fun buildBatchGeminiPrompt(
         queue: List<DeviceQueueItem>,
         grouped: Map<String, List<IntelligenceReport>>
@@ -52,10 +75,10 @@ object GeminiBridge {
         return """
 Act as my dedicated SmartShop fiduciary buying auditor.
 $specsSection
-For EACH product group below (up to 20 candidates per product):
-1. Flag and drop bait-price, decoy SKU, or missing-sales traps.
+For EACH product group below (top 20 candidates shortlisted from up to 100 scanned listings per product):
+1. Decide which listings are LEGITIMATE and flag any bait-price, decoy SKU, or missing-sales traps.
 2. Give me the TOP 3 legitimate picks per product with a blunt 1-sentence reason each.
-3. Return the cleaned final Top 3 per product summary as a CSV block.
+3. Return the cleaned final Top 20 / Top 3 summary as a CSV block.
 
 CANDIDATE DATA (CSV):
 $csv

@@ -1,9 +1,9 @@
 package com.smartshop.ranker.domain
 
-enum class Marketplace(val displayName: String, val defaultCurrency: String) {
-    TAOBAO("Taobao", "HK$"),
-    AMAZON("Amazon", "$"),
-    FLIPKART("Flipkart", "₹")
+enum class Marketplace(val displayName: String, val defaultCurrency: String, val packageNames: List<String>) {
+    TAOBAO("Taobao", "HK$", listOf("com.taobao.taobao", "com.taobao.htao.android")),
+    AMAZON("Amazon", "$", listOf("com.amazon.mShop.android.shopping")),
+    FLIPKART("Flipkart", "₹", listOf("com.flipkart.android"))
 }
 
 data class ProductCandidate(

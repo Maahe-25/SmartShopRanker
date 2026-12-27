@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SmartShop Ranker v3.1</string>
-    <string name="accessibility_desc">Autonomously searches, scrolls, collects 20 candidates per queued item, and hands off the batch to your dedicated Gemini app chat.</string>
+    <string name="app_name">SmartShop Ranker v3.2</string>
+    <string name="accessibility_desc">Imports your list or single item, opens your downloaded shopping app, scrolls up to 100 listings, exports CSV, and sends Top 20 to Gemini.</string>
 </resources>

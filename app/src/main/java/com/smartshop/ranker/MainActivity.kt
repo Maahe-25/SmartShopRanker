@@ -8,7 +8,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.smartshop.ranker.data.AppDatabase
@@ -37,7 +40,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme {
-                SmartShopV31Screen()
+                SmartShopV32Screen()
             }
         }
     }
@@ -81,7 +84,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SmartShopV31Screen() {
+fun SmartShopV32Screen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val db = remember { AppDatabase.getInstance(context) }
@@ -92,8 +95,41 @@ fun SmartShopV31Screen() {
     val isRunning by SmartShopAccessibilityService.isRunningQueue.collectAsState()
 
     var batchInput by remember { mutableStateOf("") }
+    var selectedMarketplace by remember { mutableStateOf(Marketplace.TAOBAO) }
     var requireSales by remember { mutableStateOf(true) }
     var baitGuard by remember { mutableStateOf(true) }
+
+    // File picker to import CSV or TXT list of products
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val parsed = text.lines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith("device_name", ignoreCase = true) }
+                .map { line ->
+                    val parts = if (line.contains("|")) line.split("|", limit = 2) else line.split(",", limit = 2)
+                    DeviceQueueEntity(
+                        deviceName = parts[0].trim(),
+                        requiredSpecs = parts.getOrNull(1)?.trim().orEmpty(),
+                        maxPrice = null,
+                        minSales = null,
+                        status = "PENDING"
+                    )
+                }
+            if (parsed.isNotEmpty()) {
+                scope.launch {
+                    db.dao().clearQueue()
+                    db.dao().insertQueueItems(parsed)
+                    Toast.makeText(context, "Imported ${parsed.size} items!", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.onFailure {
+            Toast.makeText(context, "Could not read file", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val queueItems = remember(queueEntities) {
         queueEntities.map {
@@ -106,6 +142,10 @@ fun SmartShopV31Screen() {
                 status = it.status
             )
         }
+    }
+
+    val countsByKeyword = remember(products) {
+        products.groupingBy { it.keyword }.eachCount()
     }
 
     val groupedTop20 = remember(products, queueItems, requireSales, baitGuard) {
@@ -146,7 +186,7 @@ fun SmartShopV31Screen() {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("SmartShop Ranker v3.1 (Auto-Agent)") }
+                title = { Text("SmartShop Ranker v3.2", fontWeight = FontWeight.Bold) }
             )
         }
     ) { padding ->
@@ -161,25 +201,40 @@ fun SmartShopV31Screen() {
                 text = if (bound) "Co-Pilot Bound & Ready — $statusText" else "Accessibility Service Off — Enable in Settings",
                 color = if (bound) Color(0xFF1B5E20) else Color(0xFFB71C1C),
                 fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodySmall
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
+
+            // Marketplace selector
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Marketplace.entries.forEach { mp ->
+                    FilterChip(
+                        selected = selectedMarketplace == mp,
+                        onClick = { selectedMarketplace = mp },
+                        label = { Text(mp.displayName, maxLines = 1) }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
 
             OutlinedTextField(
                 value = batchInput,
                 onValueChange = { batchInput = it },
-                label = { Text("Enter products (one per line): Name | specs") },
+                label = { Text("1 item or list (one per line): Name | specs") },
                 placeholder = { Text("ESP32-S3 | 16MB flash, USB-C\nMen's Jacket | waterproof, spring autumn") },
                 modifier = Modifier.fillMaxWidth(),
-                minLines = 3,
-                maxLines = 5
+                minLines = 2,
+                maxLines = 4
             )
 
             Spacer(Modifier.height(8.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Row 1: Save Queue + Import CSV/TXT
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         val parsed = batchInput.lines()
                             .map { it.trim() }
@@ -199,65 +254,95 @@ fun SmartShopV31Screen() {
                                 db.dao().clearQueue()
                                 db.dao().insertQueueItems(parsed)
                                 batchInput = ""
-                                Toast.makeText(context, "Added ${parsed.size} items to queue", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Saved ${parsed.size} item(s) to queue", Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
                 ) {
-                    Text("Save Queue")
+                    Text("Save Queue", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
-                Button(
-                    onClick = {
-                        if (isRunning) {
-                            SmartShopAccessibilityService.stopAutonomousQueue()
-                        } else {
-                            SmartShopAccessibilityService.startAutonomousQueue(queueItems, perItem = 20)
-                        }
-                    },
-                    enabled = bound && queueItems.isNotEmpty()
+                OutlinedButton(
+                    modifier = Modifier.weight(1f),
+                    onClick = { importLauncher.launch(arrayOf("text/*")) }
                 ) {
-                    Text(if (isRunning) "Stop Auto-Scan" else "Start Auto-Scan (20 each)")
+                    Text("Import List", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // Row 2: Start Auto-Scan (100 each)
+            Button(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    if (isRunning) {
+                        SmartShopAccessibilityService.stopAutonomousQueue()
+                    } else {
+                        SmartShopAccessibilityService.startAutonomousQueue(
+                            items = queueItems,
+                            marketplace = selectedMarketplace,
+                            perItem = 100
+                        )
+                    }
+                },
+                enabled = bound && queueItems.isNotEmpty()
+            ) {
+                Text(
+                    if (isRunning) "Stop Auto-Scan" else "Start Auto-Scan (100 items each in ${selectedMarketplace.displayName})",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // Row 3: Send Top 20 to Gemini + Export CSV File (fixed width so text never wraps weirdly)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    modifier = Modifier.weight(1.3f),
+                    onClick = { GeminiBridge.copyAndSendToGeminiApp(context, queueItems, groupedTop20) },
+                    enabled = groupedTop20.isNotEmpty()
+                ) {
+                    Text("Send Top 20 to Gemini", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    modifier = Modifier.weight(1f),
+                    onClick = { GeminiBridge.shareCsvFile(context, groupedTop20) },
+                    enabled = groupedTop20.isNotEmpty()
+                ) {
+                    Text("Export .CSV", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = requireSales, onClick = { requireSales = !requireSales }, label = { Text("Require Sales") })
+                FilterChip(selected = baitGuard, onClick = { baitGuard = !baitGuard }, label = { Text("Bait-Price Guard") })
+                TextButton(
+                    onClick = {
+                        val csv = GeminiBridge.buildBatchCsv(groupedTop20)
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("SmartShopBatchCSV", csv))
+                        Toast.makeText(context, "CSV copied!", Toast.LENGTH_SHORT).show()
+                    },
+                    enabled = groupedTop20.isNotEmpty()
+                ) {
+                    Text("Copy CSV", maxLines = 1)
                 }
             }
 
             Spacer(Modifier.height(8.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { GeminiBridge.copyAndSendToGeminiApp(context, queueItems, groupedTop20) },
-                    enabled = groupedTop20.isNotEmpty()
-                ) {
-                    Text("Send Batch to Gemini (Top 3/item)")
-                }
-                OutlinedButton(
-                    onClick = {
-                        val csv = GeminiBridge.buildBatchCsv(groupedTop20)
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("SmartShopBatchCSV", csv))
-                        Toast.makeText(context, "Batch CSV copied!", Toast.LENGTH_SHORT).show()
-                    },
-                    enabled = groupedTop20.isNotEmpty()
-                ) {
-                    Text("Copy CSV")
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = requireSales, onClick = { requireSales = !requireSales }, label = { Text("Require Sales") })
-                FilterChip(selected = baitGuard, onClick = { baitGuard = !baitGuard }, label = { Text("Bait-Price Guard") })
-            }
-
-            Spacer(Modifier.height(10.dp))
-
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(queueItems) { q ->
-                    val count = groupedTop20[q.deviceName]?.size ?: 0
+                    val scanned = countsByKeyword[q.deviceName] ?: 0
+                    val topCount = groupedTop20[q.deviceName]?.size ?: 0
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp)) {
-                            Text("${q.deviceName}  —  ${q.status} ($count/20 ready)", fontWeight = FontWeight.Bold)
+                            Text("${q.deviceName} — ${q.status}", fontWeight = FontWeight.Bold)
+                            Text("Scanned: $scanned / 100 • Top shortlist: $topCount / 20", style = MaterialTheme.typography.bodySmall)
                             if (q.requiredSpecs.isNotBlank()) {
                                 Text("Specs: ${q.requiredSpecs}", style = MaterialTheme.typography.bodySmall)
                             }

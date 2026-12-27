@@ -6,8 +6,6 @@ import android.content.Intent
 import android.graphics.Path
 import android.graphics.Rect
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.smartshop.ranker.data.AppDatabase
@@ -23,7 +21,6 @@ import kotlinx.coroutines.flow.StateFlow
 class SmartShopAccessibilityService : AccessibilityService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val mainHandler = Handler(Looper.getMainLooper())
     private var runnerJob: Job? = null
 
     companion object {
@@ -31,7 +28,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
         @Volatile var isBound: Boolean = false
         @Volatile var currentKeyword: String = ""
         @Volatile var isAutoCaptureEnabled: Boolean = true
-        @Volatile var targetPerItem: Int = 20
+        @Volatile var targetPerItem: Int = 100
 
         private val _statusText = MutableStateFlow("Idle")
         val statusText: StateFlow<String> = _statusText
@@ -39,9 +36,13 @@ class SmartShopAccessibilityService : AccessibilityService() {
         private val _isRunningQueue = MutableStateFlow(false)
         val isRunningQueue: StateFlow<Boolean> = _isRunningQueue
 
-        fun startAutonomousQueue(items: List<DeviceQueueItem>, perItem: Int = 20) {
+        fun startAutonomousQueue(
+            items: List<DeviceQueueItem>,
+            marketplace: Marketplace = Marketplace.TAOBAO,
+            perItem: Int = 100
+        ) {
             targetPerItem = perItem
-            instance?.runQueue(items)
+            instance?.runQueue(items, marketplace)
         }
 
         fun stopAutonomousQueue() {
@@ -56,7 +57,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
         _statusText.value = "Co-Pilot Bound & Ready"
     }
 
-    private fun runQueue(items: List<DeviceQueueItem>) {
+    private fun runQueue(items: List<DeviceQueueItem>, marketplace: Marketplace) {
         cancelQueue()
         if (items.isEmpty()) return
         _isRunningQueue.value = true
@@ -67,37 +68,57 @@ class SmartShopAccessibilityService : AccessibilityService() {
                 if (!isActive) break
                 currentKeyword = item.deviceName
                 dao.updateQueueStatus(item.id, "SCANNING")
-                _statusText.value = "Searching (${index + 1}/${items.size}): ${item.deviceName}"
+                _statusText.value = "Opening ${marketplace.displayName} (${index + 1}/${items.size}): ${item.deviceName}"
 
-                val searchUrl = "https://s.taobao.com/search?q=${Uri.encode(item.searchQuery())}"
-                withContext(Dispatchers.Main) {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(searchUrl)).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    runCatching { startActivity(intent) }
+                val encoded = Uri.encode(item.searchQuery())
+                val searchUrl = when (marketplace) {
+                    Marketplace.TAOBAO -> "https://s.taobao.com/search?q=$encoded"
+                    Marketplace.AMAZON -> "https://www.amazon.com/s?k=$encoded"
+                    Marketplace.FLIPKART -> "https://www.flipkart.com/search?q=$encoded"
                 }
 
-                // Wait for Taobao search page to load
-                delay(2800)
+                withContext(Dispatchers.Main) {
+                    val launched = marketplace.packageNames.any { pkg ->
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(searchUrl)).apply {
+                                setPackage(pkg)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(intent)
+                        }.isSuccess
+                    }
+                    if (!launched) {
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(searchUrl)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            })
+                        }
+                    }
+                }
+
+                delay(3000)
 
                 var scrolls = 0
-                val maxScrolls = 8
+                val maxScrolls = 25
                 while (isActive && scrolls < maxScrolls) {
                     val count = dao.countForKeyword(item.deviceName)
-                    _statusText.value = "${item.deviceName}: $count / $targetPerItem collected (scroll ${scrolls + 1}/$maxScrolls)"
+                    _statusText.value = "${item.deviceName}: $count / $targetPerItem scanned (scroll ${scrolls + 1}/$maxScrolls)"
                     if (count >= targetPerItem) break
 
                     withContext(Dispatchers.Main) { performScrollDown() }
                     scrolls++
-                    delay(1700)
+                    delay(1600)
                 }
 
                 val finalCount = dao.countForKeyword(item.deviceName)
-                dao.updateQueueStatus(item.id, if (finalCount >= targetPerItem) "DONE (20+)" else "DONE ($finalCount)")
+                dao.updateQueueStatus(
+                    item.id,
+                    if (finalCount >= targetPerItem) "DONE ($finalCount/$targetPerItem)" else "DONE ($finalCount scanned)"
+                )
             }
 
             _isRunningQueue.value = false
-            _statusText.value = "Queue complete! Return to SmartShop Ranker & tap Send Batch to Gemini."
+            _statusText.value = "Queue complete! Return to SmartShop Ranker to export CSV or send Top 20 to Gemini."
         }
     }
 
@@ -112,7 +133,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
         val dm = resources.displayMetrics
         val x = dm.widthPixels * 0.5f
         val startY = dm.heightPixels * 0.78f
-        val endY = dm.heightPixels * 0.28f
+        val endY = dm.heightPixels * 0.25f
 
         val path = Path().apply {
             moveTo(x, startY)

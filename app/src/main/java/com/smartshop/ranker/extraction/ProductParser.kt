@@ -78,7 +78,7 @@ object ProductParser {
             title = title,
             currencySymbol = currency,
             totalPrice = price,
-            landedCostHkd = estimateLandedHkd(currency, price, marketplace),
+            landedCostHkd = estimateLandedHkd(currency, price),
             rating = parseRating(cleaned),
             salesVolume = parseSales(cleaned),
             reviewCount = parseReviewCount(cleaned),
@@ -138,7 +138,7 @@ object ProductParser {
             title = title,
             currencySymbol = currency.ifBlank { marketplace.defaultCurrency },
             totalPrice = price,
-            landedCostHkd = estimateLandedHkd(currency, price, marketplace),
+            landedCostHkd = estimateLandedHkd(currency, price),
             rating = parseRating(joined),
             salesVolume = parseSales(joined),
             reviewCount = parseReviewCount(joined),
@@ -150,7 +150,7 @@ object ProductParser {
         )
     }
 
-    fun estimateLandedHkd(currency: String, price: Double, marketplace: Marketplace): Double {
+    fun estimateLandedHkd(currency: String, price: Double): Double {
         return when {
             currency.contains("HK", ignoreCase = true) -> price
             currency.contains("¥") || currency.contains("￥") || currency.contains("RMB", ignoreCase = true) -> price * 1.09
