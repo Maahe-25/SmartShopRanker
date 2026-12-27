@@ -1,5 +1,6 @@
 package com.smartshop.ranker
 
+import com.smartshop.ranker.domain.DeviceQueueItem
 import com.smartshop.ranker.domain.Marketplace
 import com.smartshop.ranker.domain.ProductCandidate
 import com.smartshop.ranker.intelligence.IntelligenceSuite
@@ -31,5 +32,11 @@ class IntelligenceSuiteTest {
         val ranked = IntelligenceSuite.rankAndAuditTop20(listOf(bait, legit))
         assertEquals(2, ranked.size)
         assertTrue(ranked.first().candidate.title.contains("Windproof"))
+    }
+
+    @Test
+    fun buildsSearchQueryFromSpecs() {
+        val item = DeviceQueueItem(deviceName = "ESP32-S3", requiredSpecs = "16MB, USB-C, WiFi, Camera")
+        assertEquals("ESP32-S3 16MB USB-C WiFi", item.searchQuery())
     }
 }

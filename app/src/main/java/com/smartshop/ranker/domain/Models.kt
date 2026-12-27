@@ -49,6 +49,11 @@ data class DeviceQueueItem(
             .map { it.trim() }
             .filter { it.length >= 2 }
     }
+
+    fun searchQuery(): String {
+        val topSpecs = specTokens().take(3).joinToString(" ")
+        return if (topSpecs.isBlank()) deviceName.trim() else "${deviceName.trim()} $topSpecs"
+    }
 }
 
 data class IntelligenceConfig(

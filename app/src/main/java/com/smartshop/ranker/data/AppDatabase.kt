@@ -46,6 +46,9 @@ interface SmartShopDao {
     @Query("SELECT * FROM products ORDER BY capturedAt DESC")
     fun observeProducts(): Flow<List<ProductEntity>>
 
+    @Query("SELECT COUNT(*) FROM products WHERE keyword = :keyword")
+    suspend fun countForKeyword(keyword: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertProduct(entity: ProductEntity): Long
 
@@ -57,6 +60,9 @@ interface SmartShopDao {
 
     @Query("SELECT * FROM device_queue ORDER BY id ASC")
     fun observeQueue(): Flow<List<DeviceQueueEntity>>
+
+    @Query("SELECT * FROM device_queue ORDER BY id ASC")
+    suspend fun getQueueSnapshot(): List<DeviceQueueEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertQueueItems(items: List<DeviceQueueEntity>)

@@ -6,16 +6,6 @@ import com.smartshop.ranker.domain.ProductCandidate
 import kotlin.math.abs
 import kotlin.math.log10
 
-/**
- * Unifies the 40 SmartShop Ranker v3.0 intelligence capabilities:
- * - MCDA + Spec-Match + Strict Coverage Penalty (fixes partial-card 91/100 bug)
- * - Adversarial Red-Team Seller Stress-Test & Bait-Price Guard
- * - Dark-Pattern Shield (strips fake urgency/scarcity)
- * - Counterfactual & Sweet-Spot Marginal Value Analysis
- * - Autonomous Seller Interrogation (Chinese chat prompt generator)
- * - Review Failure-Pattern Miner
- * - Plain-English Decision Briefs
- */
 object IntelligenceSuite {
 
     private val darkPatternPhrases = listOf(
@@ -77,13 +67,11 @@ object IntelligenceSuite {
             val p = c.landedCostHkd.takeIf { it > 0 } ?: c.totalPrice
             val isBait = config.enableBaitPriceGuard && pool.size >= 4 && p < medianPrice * 0.40
 
-            // Spec match percentage
             val specPct = if (specTokens.isEmpty()) 100.0 else {
                 val hits = specTokens.count { c.title.contains(it, ignoreCase = true) }
                 (hits.toDouble() / specTokens.size) * 100.0
             }
 
-            // Data coverage (price, sales, rating, reviews, dsr, shipping, refund)
             val presentCount = listOfNotNull(
                 c.totalPrice.takeIf { it > 0 },
                 c.salesVolume,
@@ -95,22 +83,18 @@ object IntelligenceSuite {
             ).size
             val coverage = (presentCount / 7.0) * 100.0
 
-            // Sub-scores
             val priceScore = (100.0 * (medianPrice / p.coerceAtLeast(1.0))).coerceIn(0.0, 100.0)
             val salesScore = c.salesVolume?.let { (log10(it + 1.0) / 4.0 * 100.0).coerceIn(0.0, 100.0) } ?: 0.0
             val ratingScore = c.rating?.let { (it / 5.0) * 100.0 } ?: 0.0
             val refundScore = (c.refundProtection ?: 0.0) * 100.0
 
             val rawScore = (priceScore * 0.30) + (salesScore * 0.30) + (ratingScore * 0.20) + (specPct * 0.10) + (refundScore * 0.10)
-
-            // Strict penalty for missing sales data or low coverage (prevents fake 91/100 scores)
             val missingSalesPenalty = if (config.requireSalesData && c.salesVolume == null) 35.0 else 0.0
             val coverageMultiplier = 1.0 - config.coveragePenaltyAlpha * (1.0 - (coverage / 100.0))
             val baitPenalty = if (isBait) 28.0 else 0.0
 
             val finalScore = ((rawScore * coverageMultiplier) - missingSalesPenalty - baitPenalty).coerceIn(0.0, 100.0)
 
-            // Red-Team Scam Risk (0-100)
             var scamRisk = 0
             if (isBait) scamRisk += 45
             if (c.salesVolume == null) scamRisk += 25
@@ -130,7 +114,7 @@ object IntelligenceSuite {
             val verdict = when {
                 isBait -> "Low/bait-price suspect (${p.toInt()} HKD vs ${medianPrice.toInt()} HKD median). Likely decoy SKU."
                 c.salesVolume == null -> "Missing verified sales data. Demoted until product page is shared/opened."
-                else -> "Verified ${c.salesVolume}+ sales, ${specPct.toInt()}% spec match. Strong value vs market median (${medianPrice.toInt()} HKD)."
+                else -> "Verified ${c.salesVolume}+ sales, ${specPct.toInt()}% spec match. Strong value vs median (${medianPrice.toInt()} HKD)."
             }
 
             val counterfactual = if (p < medianPrice) {
