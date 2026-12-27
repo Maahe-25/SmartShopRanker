@@ -8,45 +8,39 @@ import android.graphics.Rect
 import android.net.Uri
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import com.smartshop.ranker.data.AppDatabase
-import com.smartshop.ranker.data.ProductEntity
-import com.smartshop.ranker.domain.DeviceQueueItem
 import com.smartshop.ranker.domain.Marketplace
 import com.smartshop.ranker.extraction.ProductParser
 import com.smartshop.ranker.extraction.TextBlock
+import com.smartshop.ranker.memory.AppDatabase
+import com.smartshop.ranker.memory.PriceHistoryEntity
+import com.smartshop.ranker.memory.ProductEntity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 class SmartShopAccessibilityService : AccessibilityService() {
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var runnerJob: Job? = null
+    private var scanJob: Job? = null
 
     companion object {
         @Volatile var instance: SmartShopAccessibilityService? = null
         @Volatile var isBound: Boolean = false
         @Volatile var currentKeyword: String = ""
-        @Volatile var isAutoCaptureEnabled: Boolean = true
-        @Volatile var targetPerItem: Int = 100
+        @Volatile var targetPerMarketplace: Int = 50
 
-        private val _statusText = MutableStateFlow("Idle")
+        private val _statusText = MutableStateFlow("Ready")
         val statusText: StateFlow<String> = _statusText
 
-        private val _isRunningQueue = MutableStateFlow(false)
-        val isRunningQueue: StateFlow<Boolean> = _isRunningQueue
+        private val _isScanning = MutableStateFlow(false)
+        val isScanning: StateFlow<Boolean> = _isScanning
 
-        fun startAutonomousQueue(
-            items: List<DeviceQueueItem>,
-            marketplace: Marketplace = Marketplace.TAOBAO,
-            perItem: Int = 100
-        ) {
-            targetPerItem = perItem
-            instance?.runQueue(items, marketplace)
+        fun startScan(query: String, marketplaces: List<Marketplace>, perMp: Int = 50) {
+            targetPerMarketplace = perMp
+            instance?.runMultiMarketplaceScan(query, marketplaces)
         }
 
-        fun stopAutonomousQueue() {
-            instance?.cancelQueue()
+        fun stopScan() {
+            instance?.cancelScan()
         }
     }
 
@@ -54,129 +48,132 @@ class SmartShopAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         isBound = true
-        _statusText.value = "Co-Pilot Bound & Ready"
+        _statusText.value = "Co-Pilot Ready"
     }
 
-    private fun runQueue(items: List<DeviceQueueItem>, marketplace: Marketplace) {
-        cancelQueue()
-        if (items.isEmpty()) return
-        _isRunningQueue.value = true
+    private fun runMultiMarketplaceScan(query: String, marketplaces: List<Marketplace>) {
+        cancelScan()
+        _isScanning.value = true
+        currentKeyword = query
 
-        runnerJob = scope.launch {
+        scanJob = scope.launch {
             val dao = AppDatabase.getInstance(applicationContext).dao()
-            for ((index, item) in items.withIndex()) {
+            for (mp in marketplaces) {
                 if (!isActive) break
-                currentKeyword = item.deviceName
-                dao.updateQueueStatus(item.id, "SCANNING")
-                _statusText.value = "Opening ${marketplace.displayName} (${index + 1}/${items.size}): ${item.deviceName}"
-
-                val encoded = Uri.encode(item.searchQuery())
-                val searchUrl = when (marketplace) {
-                    Marketplace.TAOBAO -> "https://s.taobao.com/search?q=$encoded"
-                    Marketplace.AMAZON -> "https://www.amazon.com/s?k=$encoded"
-                    Marketplace.FLIPKART -> "https://www.flipkart.com/search?q=$encoded"
-                }
-
-                withContext(Dispatchers.Main) {
-                    val launched = marketplace.packageNames.any { pkg ->
-                        runCatching {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(searchUrl)).apply {
-                                setPackage(pkg)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            startActivity(intent)
-                        }.isSuccess
-                    }
-                    if (!launched) {
-                        runCatching {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(searchUrl)).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            })
-                        }
-                    }
-                }
-
-                delay(3000)
+                _statusText.value = "Opening ${mp.displayName} for "$query"..."
+                openMarketplaceNative(mp, query)
+                delay(2800)
 
                 var scrolls = 0
-                val maxScrolls = 25
+                val maxScrolls = 12
                 while (isActive && scrolls < maxScrolls) {
-                    val count = dao.countForKeyword(item.deviceName)
-                    _statusText.value = "${item.deviceName}: $count / $targetPerItem scanned (scroll ${scrolls + 1}/$maxScrolls)"
-                    if (count >= targetPerItem) break
-
+                    val count = dao.countForKeyword(query)
+                    _statusText.value = "Scanning ${mp.displayName}: $count / $targetPerMarketplace (scroll ${scrolls + 1}/$maxScrolls)"
+                    if (count >= targetPerMarketplace) break
                     withContext(Dispatchers.Main) { performScrollDown() }
                     scrolls++
-                    delay(1600)
+                    delay(1500)
                 }
-
-                val finalCount = dao.countForKeyword(item.deviceName)
-                dao.updateQueueStatus(
-                    item.id,
-                    if (finalCount >= targetPerItem) "DONE ($finalCount/$targetPerItem)" else "DONE ($finalCount scanned)"
-                )
             }
-
-            _isRunningQueue.value = false
-            _statusText.value = "Queue complete! Return to SmartShop Ranker to export CSV or send Top 20 to Gemini."
+            _isScanning.value = false
+            _statusText.value = "Scan complete. Return to SmartShop Ranker."
         }
     }
 
-    private fun cancelQueue() {
-        runnerJob?.cancel()
-        runnerJob = null
-        _isRunningQueue.value = false
-        _statusText.value = "Stopped"
+    private fun openMarketplaceNative(marketplace: Marketplace, query: String) {
+        val encoded = Uri.encode(query)
+        val webUrl = when (marketplace) {
+            Marketplace.TAOBAO -> "https://s.taobao.com/search?q=$encoded"
+            Marketplace.AMAZON -> "https://www.amazon.com/s?k=$encoded"
+            Marketplace.FLIPKART -> "https://www.flipkart.com/search?q=$encoded"
+        }
+        val deepLinks = when (marketplace) {
+            Marketplace.TAOBAO -> listOf(
+                "taobao://s.taobao.com/search?q=$encoded",
+                "tbopen://m.taobao.com/tbopen/index.html?action=ali.open.nav&module=h5&h5Url=${Uri.encode(webUrl)}"
+            )
+            Marketplace.AMAZON -> listOf("com.amazon.mobile.shopping.web://www.amazon.com/s?k=$encoded", webUrl)
+            Marketplace.FLIPKART -> listOf("flipkart://fk.dl/search?q=$encoded", webUrl)
+        }
+        val installedPkg = marketplace.packageNames.firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
+        var launched = false
+        if (installedPkg != null) {
+            for (link in deepLinks) {
+                if (runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).apply {
+                            setPackage(installedPkg)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
+                    }.isSuccess
+                ) { launched = true; break }
+            }
+            if (!launched) {
+                packageManager.getLaunchIntentForPackage(installedPkg)?.let {
+                    it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(it)
+                    launched = true
+                }
+            }
+        }
+        if (!launched) {
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+            }
+        }
+    }
+
+    private fun cancelScan() {
+        scanJob?.cancel()
+        scanJob = null
+        _isScanning.value = false
+        _statusText.value = "Stopped (partial results kept)"
     }
 
     private fun performScrollDown() {
         val dm = resources.displayMetrics
         val x = dm.widthPixels * 0.5f
-        val startY = dm.heightPixels * 0.78f
-        val endY = dm.heightPixels * 0.25f
-
         val path = Path().apply {
-            moveTo(x, startY)
-            lineTo(x, endY)
+            moveTo(x, dm.heightPixels * 0.78f)
+            lineTo(x, dm.heightPixels * 0.25f)
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0, 420)
-        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 400))
+            .build()
         dispatchGesture(gesture, null, null)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || !isAutoCaptureEnabled) return
+        if (event == null) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return
-
-        val marketplace = when {
+        val mp = when {
             pkg.contains("taobao") || pkg.contains("tmall") -> Marketplace.TAOBAO
             pkg.contains("amazon") -> Marketplace.AMAZON
             pkg.contains("flipkart") -> Marketplace.FLIPKART
             else -> return
         }
-
         val kw = currentKeyword.ifBlank { return }
         val root = rootInActiveWindow ?: return
         val blocks = mutableListOf<TextBlock>()
         collectNodes(root, blocks)
         if (blocks.isEmpty()) return
 
-        val captcha = ProductParser.detectCaptchaOrLogin(blocks.map { it.text })
-        if (captcha != null) {
-            _statusText.value = "Paused: captcha/login detected ($captcha)"
+        ProductParser.detectCaptchaOrLogin(blocks.map { it.text })?.let {
+            _statusText.value = "Paused: captcha/login ($it)"
             return
         }
 
-        val candidates = ProductParser.parseScreenBlocks(blocks, marketplace, kw)
+        val candidates = ProductParser.parseScreenBlocks(blocks, mp, kw)
         if (candidates.isEmpty()) return
-
         val dao = AppDatabase.getInstance(applicationContext).dao()
         scope.launch {
             for (c in candidates) {
                 dao.insertProduct(
                     ProductEntity(
                         keyword = kw,
+                        category = c.category,
                         marketplace = c.marketplace.name,
                         title = c.title,
                         currencySymbol = c.currencySymbol,
@@ -185,35 +182,30 @@ class SmartShopAccessibilityService : AccessibilityService() {
                         rating = c.rating,
                         salesVolume = c.salesVolume,
                         reviewCount = c.reviewCount,
-                        sellerDsr = c.sellerDsr,
-                        shippingHours = c.shippingHours,
-                        refundProtection = c.refundProtection,
                         productUrl = c.productUrl,
                         itemId = c.itemId,
                         capturedAt = c.capturedAt
                     )
                 )
+                val key = "${c.marketplace.name}_${c.itemId ?: c.title.take(24)}"
+                dao.insertPriceSnapshot(PriceHistoryEntity(itemKey = key, marketplace = c.marketplace.name, landedHkd = c.landedCostHkd))
             }
         }
     }
 
     private fun collectNodes(node: AccessibilityNodeInfo?, out: MutableList<TextBlock>) {
         if (node == null) return
-        val text = node.text?.toString()?.trim()
-        if (!text.isNullOrEmpty()) {
+        node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { t ->
             val rect = Rect()
             node.getBoundsInScreen(rect)
-            out += TextBlock(text, rect.left, rect.top, rect.right, rect.bottom)
+            out += TextBlock(t, rect.left, rect.top, rect.right, rect.bottom)
         }
-        for (i in 0 until node.childCount) {
-            collectNodes(node.getChild(i), out)
-        }
+        for (i in 0 until node.childCount) collectNodes(node.getChild(i), out)
     }
 
     override fun onInterrupt() {}
-
     override fun onDestroy() {
-        cancelQueue()
+        cancelScan()
         isBound = false
         instance = null
         super.onDestroy()

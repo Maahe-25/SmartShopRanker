@@ -1,9 +1,7 @@
 package com.smartshop.ranker.intelligence
 
-import com.smartshop.ranker.domain.IntelligenceConfig
-import com.smartshop.ranker.domain.IntelligenceReport
-import com.smartshop.ranker.domain.ProductCandidate
-import kotlin.math.abs
+import com.smartshop.ranker.domain.*
+import com.smartshop.ranker.extraction.ProductParser
 import kotlin.math.log10
 
 object IntelligenceSuite {
@@ -13,137 +11,130 @@ object IntelligenceSuite {
         "仅剩", "最后一天", "限时", "秒杀", "疯抢", "手慢无"
     )
 
-    private val failureKeywords = mapOf(
-        "thin fabric" to "Thin/flimsy material risk",
-        "wrong size" to "Sizing mismatch reported",
-        "small" to "Runs smaller than chart",
-        "broken" to "Durability / defect signal",
-        "leak" to "Waterproofing concern",
-        "overheat" to "Thermal/power risk",
-        "fake" to "Authenticity risk",
-        "掉色" to "Color fading risk",
-        "偏小" to "CN sizing runs small",
-        "太薄" to "Thin fabric reported"
+    fun generateSellerQuestionsZh(candidate: ProductCandidate): List<String> = listOf(
+        "你好，请问这款【${candidate.title.take(24)}】标价 ${candidate.currencySymbol}${candidate.totalPrice} 是主商品吗，还是样品/定金？",
+        "有现货吗，多久发货？可以发香港吗，运费多少？",
+        "是正品吗，支持7天无理由退货和运费险吗？"
     )
 
-    fun detectDarkPatterns(rawText: String): List<String> {
-        val lower = rawText.lowercase()
-        return darkPatternPhrases.filter { lower.contains(it.lowercase()) }
-    }
-
-    fun mineFailurePatterns(titleOrReviews: String): List<String> {
-        val lower = titleOrReviews.lowercase()
-        return failureKeywords.entries
-            .filter { lower.contains(it.key) }
-            .map { it.value }
-            .distinct()
-    }
-
-    fun generateSellerQuestionsZh(candidate: ProductCandidate): List<String> {
-        return listOf(
-            "你好，请问这款【${candidate.title.take(24)}】标价 ${candidate.currencySymbol}${candidate.totalPrice} 是主件现货吗？不是配件/单件价吧？",
-            "请问发货到香港需要几天？支持7天无理由退货和运费险吗？",
-            "如果我批量买3-5件，有优惠或者免合箱运费吗？"
-        )
-    }
-
-    fun rankAndAuditTop20(
+    fun auditPool(
         candidates: List<ProductCandidate>,
+        keyword: String,
         specTokens: List<String> = emptyList(),
         config: IntelligenceConfig = IntelligenceConfig()
-    ): List<IntelligenceReport> {
-        if (candidates.isEmpty()) return emptyList()
-
-        val filtered = candidates.filter { c ->
-            (config.maxHkdBudget == null || c.landedCostHkd <= config.maxHkdBudget) &&
-                (c.sellerName == null || c.sellerName !in config.blockedSellers)
+    ): AuditSummary {
+        val category = ProductParser.inferCategory(keyword)
+        if (candidates.isEmpty()) {
+            return AuditSummary(emptyList(), 0, emptyMap(), 0.0, category, "No items scanned yet. Start a scan or broaden your query.")
         }
-        val pool = if (filtered.isNotEmpty()) filtered else candidates
 
-        val prices = pool.map { it.landedCostHkd.takeIf { p -> p > 0 } ?: it.totalPrice }.sorted()
-        val medianPrice = prices[prices.size / 2]
+        val prices = candidates.map { it.landedCostHkd.takeIf { p -> p > 0 } ?: it.totalPrice }.sorted()
+        val medianHkd = prices[prices.size / 2]
 
-        val scored = pool.map { c ->
+        val rejectionCounts = mutableMapOf<String, Int>()
+        val kept = mutableListOf<IntelligenceReport>()
+
+        for (c in candidates) {
             val p = c.landedCostHkd.takeIf { it > 0 } ?: c.totalPrice
-            val isBait = config.enableBaitPriceGuard && pool.size >= 4 && p < medianPrice * 0.40
+            val (riskTier, scamRisk, reasons) = ScamRules.evaluate(c.title, p, medianHkd, c.salesVolume, c.sellerDsr ?: c.rating)
+
+            if (riskTier == RiskTier.BLOCK || (config.maxHkdBudget != null && p > config.maxHkdBudget)) {
+                val label = if (config.maxHkdBudget != null && p > config.maxHkdBudget) "Over budget" else reasons.firstOrNull() ?: "Blocked"
+                rejectionCounts[label] = (rejectionCounts[label] ?: 0) + 1
+                continue
+            }
 
             val specPct = if (specTokens.isEmpty()) 100.0 else {
-                val hits = specTokens.count { c.title.contains(it, ignoreCase = true) }
-                (hits.toDouble() / specTokens.size) * 100.0
+                (specTokens.count { c.title.contains(it, ignoreCase = true) }.toDouble() / specTokens.size) * 100.0
             }
 
-            val presentCount = listOfNotNull(
-                c.totalPrice.takeIf { it > 0 },
-                c.salesVolume,
-                c.rating,
-                c.reviewCount,
-                c.sellerDsr,
-                c.shippingHours,
-                c.refundProtection
+            val signals = listOfNotNull(
+                c.salesVolume?.takeIf { it >= 50 },
+                c.rating?.takeIf { it >= 4.4 },
+                c.sellerAgeMonths?.takeIf { it >= 6 },
+                c.visualLabel,
+                c.priceHistoryBadge
             ).size
-            val coverage = (presentCount / 7.0) * 100.0
+            val confidence = when {
+                signals >= 3 -> ConfidenceLevel.HIGH
+                signals == 2 -> ConfidenceLevel.MED
+                else -> ConfidenceLevel.LOW
+            }
 
-            val priceScore = (100.0 * (medianPrice / p.coerceAtLeast(1.0))).coerceIn(0.0, 100.0)
+            val priceScore = (100.0 * (medianHkd / p.coerceAtLeast(1.0))).coerceIn(0.0, 100.0)
             val salesScore = c.salesVolume?.let { (log10(it + 1.0) / 4.0 * 100.0).coerceIn(0.0, 100.0) } ?: 0.0
             val ratingScore = c.rating?.let { (it / 5.0) * 100.0 } ?: 0.0
-            val refundScore = (c.refundProtection ?: 0.0) * 100.0
+            val rawScore = (priceScore * 0.30) + (salesScore * 0.35) + (ratingScore * 0.20) + (specPct * 0.15)
+            val missingSalesPenalty = if (config.requireSalesData && c.salesVolume == null) 30.0 else 0.0
+            val riskPenalty = scamRisk * 0.3
+            val finalScore = (rawScore - missingSalesPenalty - riskPenalty).coerceIn(0.0, 100.0)
 
-            val rawScore = (priceScore * 0.30) + (salesScore * 0.30) + (ratingScore * 0.20) + (specPct * 0.10) + (refundScore * 0.10)
-            val missingSalesPenalty = if (config.requireSalesData && c.salesVolume == null) 35.0 else 0.0
-            val coverageMultiplier = 1.0 - config.coveragePenaltyAlpha * (1.0 - (coverage / 100.0))
-            val baitPenalty = if (isBait) 28.0 else 0.0
-
-            val finalScore = ((rawScore * coverageMultiplier) - missingSalesPenalty - baitPenalty).coerceIn(0.0, 100.0)
-
-            var scamRisk = 0
-            if (isBait) scamRisk += 45
-            if (c.salesVolume == null) scamRisk += 25
-            if (c.itemId.isNullOrBlank() && c.productUrl.isNullOrBlank()) scamRisk += 10
-            if (c.refundProtection == 0.0) scamRisk += 15
-            val failureWarnings = mineFailurePatterns(c.title)
-            scamRisk = (scamRisk + failureWarnings.size * 5).coerceIn(0, 100)
-
-            val legitimacy = when {
-                scamRisk >= 60 -> "SKIP - HIGH RISK / BAIT"
-                scamRisk >= 35 -> "VERIFY BEFORE BUYING"
-                else -> "LEGITIMATE SHORTLIST"
+            val legitimacy = when (riskTier) {
+                RiskTier.LOW -> "LEGITIMATE SHORTLIST"
+                RiskTier.MED -> "VERIFY BEFORE BUYING"
+                else -> "SKIP - HIGH RISK / BAIT"
             }
 
-            val darkPatterns = if (config.enableDarkPatternShield) detectDarkPatterns(c.title) else emptyList()
+            val devPct = if (medianHkd > 0) (((p - medianHkd) / medianHkd) * 100).toInt() else 0
+            val devText = if (devPct <= 0) "${-devPct}% below median" else "${devPct}% above median"
 
-            val verdict = when {
-                isBait -> "Low/bait-price suspect (${p.toInt()} HKD vs ${medianPrice.toInt()} HKD median). Likely decoy SKU."
-                c.salesVolume == null -> "Missing verified sales data. Demoted until product page is shared/opened."
-                else -> "Verified ${c.salesVolume}+ sales, ${specPct.toInt()}% spec match. Strong value vs median (${medianPrice.toInt()} HKD)."
+            val evidence = buildList {
+                c.rating?.let { add("Rating: ${"%.1f".format(it)}★") }
+                c.salesVolume?.let { add("Sales: $it+") }
+                add("Landed: HK$${p.toInt()} ($devText HK$${medianHkd.toInt()})")
+                add("Spec match: ${specPct.toInt()}%")
+                c.priceHistoryBadge?.let { add("History: $it") }
+                add("Confidence: $confidence ($signals signals agree)")
             }
 
-            val counterfactual = if (p < medianPrice) {
-                "Saves ~HK$${abs(medianPrice - p).toInt()} vs median. Check seller chat to confirm full main unit."
-            } else {
-                "~HK$${abs(p - medianPrice).toInt()} above median; worth paying only if rating/shipping beats cheaper options."
-            }
+            val verdict = "HK$${p.toInt()} landed ($devText), ${c.salesVolume ?: "N/A"} sales, Risk $riskTier."
+            val darkPatterns = darkPatternPhrases.filter { c.title.contains(it, ignoreCase = true) }
 
-            IntelligenceReport(
+            kept += IntelligenceReport(
                 candidate = c.copy(
+                    category = category,
                     specMatchPercent = specPct,
-                    dataCoverage = coverage,
                     finalScore = finalScore,
-                    isBaitPriceSuspect = isBait,
+                    isBaitPriceSuspect = p < medianHkd * 0.40,
                     scamRiskScore = scamRisk,
-                    failureWarnings = failureWarnings,
+                    riskTier = riskTier,
+                    confidence = confidence,
+                    signalCount = signals,
+                    rejectionReasons = reasons,
                     verdict = verdict
                 ),
                 legitimacyStatus = legitimacy,
                 darkPatternsFound = darkPatterns,
                 sellerQuestionsZh = generateSellerQuestionsZh(c),
-                failurePatterns = failureWarnings,
                 plainEnglishVerdict = verdict,
-                counterfactualNote = counterfactual
+                evidenceLines = evidence
             )
         }
 
-        return scored
-            .sortedByDescending { it.candidate.finalScore }
-            .take(20)
+        val top20 = kept.sortedByDescending { it.candidate.finalScore }.take(20)
+        val replan = if (top20.isEmpty()) {
+            val relax = config.maxHkdBudget?.let { "Try raising budget +15% to HK$${(it * 1.15).toInt()}, " } ?: "Try "
+            "${relax}dropping a strict spec, or scanning another marketplace."
+        } else null
+
+        return AuditSummary(
+            top20 = top20,
+            rejectedTotal = rejectionCounts.values.sum(),
+            rejectedCountsByReason = rejectionCounts,
+            medianHkd = medianHkd,
+            categoryUsed = category,
+            replanSuggestion = replan
+        )
+    }
+
+    fun compareDeltaSummary(a: IntelligenceReport, b: IntelligenceReport): String {
+        val pa = a.candidate.landedCostHkd
+        val pb = b.candidate.landedCostHkd
+        val diff = pa - pb
+        val ratingDiff = (a.candidate.rating ?: 0.0) - (b.candidate.rating ?: 0.0)
+        val salesDiff = (a.candidate.salesVolume ?: 0) - (b.candidate.salesVolume ?: 0)
+        return "Delta #1 vs #2: ${if (diff >= 0) "+" else ""}HK$${"%.0f".format(diff)} → " +
+            "${if (ratingDiff >= 0) "+" else ""}${"%.1f".format(ratingDiff)}★ rating, " +
+            "${if (salesDiff >= 0) "+" else ""}$salesDiff sales."
     }
 }

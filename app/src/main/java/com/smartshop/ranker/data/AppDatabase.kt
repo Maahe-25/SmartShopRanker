@@ -61,9 +61,6 @@ interface SmartShopDao {
     @Query("SELECT * FROM device_queue ORDER BY id ASC")
     fun observeQueue(): Flow<List<DeviceQueueEntity>>
 
-    @Query("SELECT * FROM device_queue ORDER BY id ASC")
-    suspend fun getQueueSnapshot(): List<DeviceQueueEntity>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertQueueItems(items: List<DeviceQueueEntity>)
 

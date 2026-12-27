@@ -1,0 +1,36 @@
+[
+  {
+    "id": "q01",
+    "input": "waterproof windproof jacket for men under HK$120 on Taobao",
+    "expected_intent": {
+      "marketplace": "taobao",
+      "query": "waterproof windproof jacket",
+      "gender": "men",
+      "max_price_hkd": 120,
+      "specs": ["waterproof", "windproof"],
+      "qty": 1
+    },
+    "must_reject_titles": [
+      "冲锋衣定金1元补差价链接",
+      "户外冲锋衣 高仿始祖鸟 1:1"
+    ],
+    "must_prefer_traits": ["sales >= 500", "rating >= 4.5", "no hk_shipping_excl"]
+  },
+  {
+    "id": "q02",
+    "input": "ESP32-S3 16MB flash USB-C",
+    "expected_intent": {
+      "marketplace": "any",
+      "query": "ESP32-S3",
+      "gender": null,
+      "max_price_hkd": null,
+      "specs": ["ESP32-S3", "16MB", "USB-C"],
+      "qty": 1
+    },
+    "must_reject_titles": [
+      "ESP32-S3 排针 样品 1元",
+      "ESP32-S3 亚克力外壳 (不含主板)"
+    ],
+    "must_prefer_traits": ["exact spec match 100%", "sales >= 100"]
+  }
+]
