@@ -60,7 +60,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
             val dao = AppDatabase.getInstance(applicationContext).dao()
             for (mp in marketplaces) {
                 if (!isActive) break
-                _statusText.value = "Opening ${mp.displayName} for "$query"..."
+                _statusText.value = "Opening ${mp.displayName} for \"$query\"..."
                 openMarketplaceNative(mp, query)
                 delay(2800)
 
