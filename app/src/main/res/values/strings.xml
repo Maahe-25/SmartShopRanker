@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SmartShop Ranker v4.0</string>
-    <string name="accessibility_desc">Offline-first SmartShop assistant: opens native Taobao, Amazon, and Flipkart apps, scans listings, filters bait/scams, verifies SKUs, and builds an explainable Final Pick.</string>
+    <string name="app_name">SmartShop Ranker v4.1</string>
+    <string name="accessibility_desc">Offline-first SmartShop assistant with real llama.cpp Qwen2.5-0.5B brain: scans selected Taobao/Amazon/Flipkart apps, filters scams, and posts Top 3 analysis.</string>
 </resources>

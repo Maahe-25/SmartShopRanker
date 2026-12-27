@@ -18,6 +18,12 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Fetch llama.cpp for Android NDK
+        run: |
+          if [ ! -d "app/src/main/cpp/llama.cpp" ]; then
+            git clone --depth 1 --branch b4420 https://github.com/ggerganov/llama.cpp.git app/src/main/cpp/llama.cpp
+          fi
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -32,5 +38,5 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: SmartShopRanker-debug-apk
+          name: SmartShopRanker-v4.1-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk

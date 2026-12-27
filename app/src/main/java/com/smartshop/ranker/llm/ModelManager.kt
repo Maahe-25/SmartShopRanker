@@ -15,9 +15,9 @@ import java.security.MessageDigest
 object ModelManager {
     const val MODEL_FILENAME = "qwen2.5-0.5b-instruct-q4_0.gguf"
     const val MODEL_URL = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_0.gguf"
-    const val MIN_FREE_BYTES = 700L * 1024L * 1024L // 700 MB pre-flight check
+    const val MIN_FREE_BYTES = 700L * 1024L * 1024L
 
-    private val _state = MutableStateFlow("Not downloaded (rules-only active)")
+    private val _state = MutableStateFlow("Rules-only (tap Get Brain)")
     val state: StateFlow<String> = _state
 
     private val _progress = MutableStateFlow(0f)
@@ -30,16 +30,10 @@ object ModelManager {
         return f.exists() && f.length() > 100_000_000L
     }
 
-    fun availableBytes(context: Context): Long {
-        val stat = StatFs(context.filesDir.absolutePath)
-        return stat.availableBytes
-    }
-
     suspend fun downloadResumable(context: Context) = withContext(Dispatchers.IO) {
-        val free = availableBytes(context)
+        val free = StatFs(context.filesDir.absolutePath).availableBytes
         if (free < MIN_FREE_BYTES) {
-            val freeMb = free / (1024 * 1024)
-            _state.value = "Need 700 MB free (have $freeMb MB)"
+            _state.value = "Need 700 MB free (have ${free / (1024 * 1024)} MB)"
             return@withContext
         }
         val partFile = File(context.filesDir, "$MODEL_FILENAME.part")
@@ -54,7 +48,6 @@ object ModelManager {
             }
             val total = conn.contentLengthLong + existingBytes
             _state.value = "Downloading Q4_0 brain..."
-
             conn.inputStream.use { input ->
                 RandomAccessFile(partFile, "rw").use { raf ->
                     raf.seek(existingBytes)
@@ -72,9 +65,9 @@ object ModelManager {
             val sha = sha256(partFile)
             partFile.renameTo(target)
             _progress.value = 1f
-            _state.value = "Brain ready (SHA: ${sha.take(8)}…)"
+            _state.value = "Brain Ready (${sha.take(8)}…)"
         }.onFailure {
-            _state.value = "Paused/Offline — tap to resume (rules-only active)"
+            _state.value = "Paused/Offline — tap to resume"
         }
     }
 
