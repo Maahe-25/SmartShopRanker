@@ -93,7 +93,7 @@ fun SmartShopV41Screen() {
 
     val messages = remember {
         mutableStateListOf(
-            ChatMessage(false, "Ready! Pick Taobao / Amazon / Flipkart above, then just type naturally like "jacket", "jacket under 100", or ask me anything.")
+            ChatMessage(false, "Ready! Pick Taobao / Amazon / Flipkart above, then just type naturally like \"jacket\", \"jacket under 100\", or ask me anything.")
         )
     }
 
@@ -167,7 +167,7 @@ fun SmartShopV41Screen() {
             is RouteAction.WatchItem -> {
                 audit.top20.getOrNull(action.rank - 1)?.candidate?.let { c ->
                     scope.launch { db.dao().upsertWatch(WatchlistEntity("${c.marketplace.name}_${c.itemId ?: c.title.take(24)}", c.title, c.marketplace.name, c.landedCostHkd, c.landedCostHkd, c.productUrl)) }
-                    messages += ChatMessage(false, "Added "${c.title.take(30)}" to watchlist.")
+                    messages += ChatMessage(false, "Added \"${c.title.take(30)}\" to watchlist.")
                 }
             }
             is RouteAction.StartScan -> {
@@ -180,7 +180,7 @@ fun SmartShopV41Screen() {
                     scope.launch { db.dao().clearProducts() }
                     SmartShopAccessibilityService.startScan(action.query, targets, perMp = 50)
                     val budgetNote = action.maxHkd?.let { " under HK$${it.toInt()}" } ?: ""
-                    messages += ChatMessage(false, "Scanning ${targets.joinToString(" → ") { it.displayName }} for "${action.query}"$budgetNote…")
+                    messages += ChatMessage(false, "Scanning ${targets.joinToString(" → ") { it.displayName }} for \"${action.query}\"$budgetNote…")
                 }
             }
             is RouteAction.GeneralChat -> {
@@ -191,7 +191,7 @@ fun SmartShopV41Screen() {
                     messages += if (llmReply != null) {
                         ChatMessage(false, llmReply)
                     } else {
-                        ChatMessage(false, "Brain isn't loaded yet — tap Get Brain (350 MB) above, or just type a product name like "jacket under 100".")
+                        ChatMessage(false, "Brain isn't loaded yet — tap Get Brain (350 MB) above, or just type a product name like \"jacket under 100\".")
                     }
                 }
             }
