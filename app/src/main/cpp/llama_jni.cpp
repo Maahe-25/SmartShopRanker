@@ -39,9 +39,7 @@ Java_com_smartshop_ranker_llm_LlamaBridge_nativeLoadModel(
     std::string pathStr(path);
     env->ReleaseStringUTFChars(modelPath, path);
 
-    if (g_model != nullptr && g_loaded_path == pathStr) {
-        return JNI_TRUE;
-    }
+    if (g_model != nullptr && g_loaded_path == pathStr) return JNI_TRUE;
     free_internal();
 
     llama_backend_init();
@@ -52,10 +50,7 @@ Java_com_smartshop_ranker_llm_LlamaBridge_nativeLoadModel(
     mparams.n_gpu_layers = 0;
 
     g_model = llama_load_model_from_file(pathStr.c_str(), mparams);
-    if (!g_model) {
-        LOGE("Failed to load model: %s", pathStr.c_str());
-        return JNI_FALSE;
-    }
+    if (!g_model) return JNI_FALSE;
 
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx = nCtx;
@@ -64,13 +59,8 @@ Java_com_smartshop_ranker_llm_LlamaBridge_nativeLoadModel(
     cparams.n_threads_batch = nThreads;
 
     g_ctx = llama_new_context_with_model(g_model, cparams);
-    if (!g_ctx) {
-        LOGE("Failed to create llama context");
-        free_internal();
-        return JNI_FALSE;
-    }
+    if (!g_ctx) { free_internal(); return JNI_FALSE; }
     g_loaded_path = pathStr;
-    LOGI("Loaded llama.cpp model: %s (ctx=%d, threads=%d)", pathStr.c_str(), nCtx, nThreads);
     return JNI_TRUE;
 #else
     return JNI_FALSE;
@@ -83,9 +73,7 @@ Java_com_smartshop_ranker_llm_LlamaBridge_nativeGenerate(
 ) {
 #ifdef HAVE_LLAMA_CPP
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_model || !g_ctx) {
-        return env->NewStringUTF("");
-    }
+    if (!g_model || !g_ctx) return env->NewStringUTF("");
 
     const char* promptC = env->GetStringUTFChars(promptJ, nullptr);
     std::string prompt(promptC);
@@ -97,16 +85,12 @@ Java_com_smartshop_ranker_llm_LlamaBridge_nativeGenerate(
         tokens.resize(-n_tokens);
         n_tokens = llama_tokenize(g_model, prompt.c_str(), (int)prompt.size(), tokens.data(), (int)tokens.size(), true, true);
     }
-    if (n_tokens <= 0) {
-        return env->NewStringUTF("");
-    }
+    if (n_tokens <= 0) return env->NewStringUTF("");
     tokens.resize(n_tokens);
 
     llama_kv_cache_clear(g_ctx);
     llama_batch batch = llama_batch_get_one(tokens.data(), (int)tokens.size());
-    if (llama_decode(g_ctx, batch) != 0) {
-        return env->NewStringUTF("");
-    }
+    if (llama_decode(g_ctx, batch) != 0) return env->NewStringUTF("");
 
     llama_sampler* smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
     llama_sampler_chain_add(smpl, llama_sampler_init_temp(0.35f));
@@ -121,7 +105,6 @@ Java_com_smartshop_ranker_llm_LlamaBridge_nativeGenerate(
         int n = llama_token_to_piece(g_model, tok, buf, sizeof(buf), 0, true);
         if (n > 0) output.append(buf, n);
         if (output.find("<|im_end|>") != std::string::npos) break;
-
         llama_batch next = llama_batch_get_one(&tok, 1);
         if (llama_decode(g_ctx, next) != 0) break;
     }

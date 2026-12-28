@@ -14,8 +14,10 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp/CMakeLists.txt")
         ${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp/include
         ${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp/ggml/include
     )
+    target_link_options(smartshop_llama PRIVATE "-Wl,-z,max-page-size=16384")
     target_link_libraries(smartshop_llama llama android log)
 else()
     add_library(smartshop_llama SHARED llama_jni.cpp)
+    target_link_options(smartshop_llama PRIVATE "-Wl,-z,max-page-size=16384")
     target_link_libraries(smartshop_llama android log)
 endif()

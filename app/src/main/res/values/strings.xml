@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SmartShop Manager v4.2</string>
-    <string name="accessibility_desc">Offline-first SmartShop Assistant Manager with Telugu+English voice, real llama.cpp Qwen2.5-0.5B brain, auto-return OCR scanning, visual Top-3 podium, and score charts.</string>
+    <string name="app_name">SmartShop AI v5.0</string>
 </resources>

@@ -4,11 +4,10 @@ import android.content.Context
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
-@Entity(tableName = "products")
-data class ProductEntity(
+@Entity(tableName = "shared_items")
+data class SharedItemEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val keyword: String,
-    val category: String,
     val marketplace: String,
     val title: String,
     val currencySymbol: String,
@@ -16,46 +15,42 @@ data class ProductEntity(
     val landedCostHkd: Double,
     val rating: Double?,
     val salesVolume: Int?,
-    val capturedAt: Long
+    val productUrl: String?,
+    val capturedAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "owned_gear")
-data class OwnedGearEntity(
+@Entity(tableName = "receipt_vault")
+data class ReceiptVaultEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val marketplace: String,
     val paidHkd: Double,
-    val boughtAt: Long = System.currentTimeMillis()
+    val boughtAt: Long = System.currentTimeMillis(),
+    val returnDeadlineDays: Int = 7
 )
 
 @Dao
 interface SmartShopDao {
-    @Query("SELECT * FROM products ORDER BY capturedAt DESC")
-    fun observeProducts(): Flow<List<ProductEntity>>
-
-    @Query("SELECT COUNT(*) FROM products WHERE keyword = :keyword")
-    suspend fun countForKeyword(keyword: String): Int
+    @Query("SELECT * FROM shared_items ORDER BY capturedAt DESC")
+    fun observeItems(): Flow<List<SharedItemEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertProduct(entity: ProductEntity): Long
-
-    @Query("DELETE FROM products")
-    suspend fun clearProducts()
+    suspend fun insertItem(item: SharedItemEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun markOwned(entity: OwnedGearEntity)
+    suspend fun saveReceipt(receipt: ReceiptVaultEntity)
 
-    @Query("SELECT * FROM owned_gear ORDER BY boughtAt DESC")
-    fun observeOwned(): Flow<List<OwnedGearEntity>>
+    @Query("SELECT * FROM receipt_vault ORDER BY boughtAt DESC")
+    fun observeReceipts(): Flow<List<ReceiptVaultEntity>>
 }
 
-@Database(entities = [ProductEntity::class, OwnedGearEntity::class], version = 6, exportSchema = false)
+@Database(entities = [SharedItemEntity::class, ReceiptVaultEntity::class], version = 1, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): SmartShopDao
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
         fun getInstance(context: Context): AppDatabase = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "smartshop_v42.db")
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "smartshop_playstore_v50.db")
                 .fallbackToDestructiveMigration().build().also { INSTANCE = it }
         }
     }
