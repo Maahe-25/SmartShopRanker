@@ -48,6 +48,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.smartshop.ranker.domain.*
 import com.smartshop.ranker.extraction.ProductParser
+import com.smartshop.ranker.intelligence.ComparisonAnalyzer
 import com.smartshop.ranker.intelligence.IntelligenceSuite
 import com.smartshop.ranker.llm.LlamaBridge
 import com.smartshop.ranker.llm.ModelManager
@@ -79,7 +80,7 @@ class MainActivity : ComponentActivity() {
         handleIncomingShare(intent)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = BgDark, surface = CardDark, primary = AccentEmerald)) {
-                SmartShopV80App()
+                SmartShopV90App()
             }
         }
     }
@@ -130,7 +131,7 @@ private fun ScoreBar(label: String, value: Float, color: Color) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SmartShopV80App() {
+fun SmartShopV90App() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -150,7 +151,7 @@ fun SmartShopV80App() {
     var input by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
     var activeMaxHkd by remember { mutableStateOf<Double?>(null) }
-    var bomInput by remember { mutableStateOf("ESP32-S3 camera BOM") }
+    var bomInput by remember { mutableStateOf("design a drone") }
     var useTeluguVoice by remember { mutableStateOf(false) }
     var activeCardVisa by remember { mutableStateOf(true) }
     var activeCardAlipay by remember { mutableStateOf(false) }
@@ -191,21 +192,51 @@ fun SmartShopV80App() {
 
     val messages = remember {
         mutableStateListOf(
-            ChatMessage(false, "SmartShop AI v8.0 ready. Pick a priority mode (Balanced / Low $ / Fast / Safe / Top ★) or say e.g. \"shoes under 40 HKD fast delivery\". I'll scan 100+ items, auto-return here, and have your Brain pick the Top 5!")
+            ChatMessage(false, "SmartShop AI v9.0 ready! Use voice (🎤), type manually, or tap (+) to attach a screenshot/CSV/spec sheet. Ask for any item (e.g. \"shoes under 40 HKD fast\"), say \"compare\", or say \"design a drone\".")
         )
+    }
+
+    // Unified (+) File Picker (images, CSV, text, PDF)
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val mime = context.contentResolver.getType(uri) ?: ""
+                if (mime.startsWith("image/")) {
+                    val recognizer = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+                    val text = runCatching { recognizer.process(InputImage.fromFilePath(context, uri)).await().text }.getOrDefault("")
+                    ProductParser.parseSharedText(text, "UploadedImage")?.let { c ->
+                        db.dao().insertItem(ScannedItemEntity(keyword = c.keyword, marketplace = c.marketplace.name, title = c.title, currencySymbol = c.currencySymbol, totalPrice = c.totalPrice, landedCostHkd = c.landedCostHkd, rating = c.rating, salesVolume = c.salesVolume, productUrl = c.productUrl, itemId = c.itemId))
+                        messages += ChatMessage(false, "📷 Extracted from image and added to your Top-5 pool: ${c.title.take(40)}")
+                    } ?: run {
+                        messages += ChatMessage(false, "Could not detect a product price inside that image.")
+                    }
+                } else {
+                    val content = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: "" }.getOrDefault("")
+                    val lines = content.lines().filter { it.isNotBlank() }.take(8)
+                    messages += ChatMessage(false, "📄 Loaded file (${lines.size} lines preview). Ready to analyze or match parts in Project Planner.")
+                }
+            }
+        }
     }
 
     LaunchedEffect(scanDoneCount) {
         if (scanDoneCount > 0 && pipeline.top100.isNotEmpty()) {
-            messages += ChatMessage(false, "Back from scan! Scored ${pipeline.totalScanned} items (${selectedPriority.label}) → sending Top ${pipeline.top100.size} to Qwen2.5 Brain for your Top 5...")
+            val winner = pipeline.top5.firstOrNull()
+            messages += ChatMessage(false, "Back from scan! Scored ${pipeline.totalScanned} items (${selectedPriority.label}) → Top ${pipeline.top5.size} ready.")
+            if (winner != null) {
+                tts?.speak(
+                    "Scan complete. Your number one pick is ${winner.title.take(40)} on ${winner.marketplace.displayName} for HK ${winner.effectiveCostHkd.toInt()} dollars.",
+                    TextToSpeech.QUEUE_FLUSH,
+                    null,
+                    null
+                )
+            }
             isThinking = true
             val verdict = LlamaBridge.rankTop100ToTop5(context, activeQuery, selectedPriority, pipeline.top100)
             isThinking = false
-            messages += ChatMessage(
-                false,
-                if (verdict != null) "🧠 Brain Top-5 Picks (${selectedPriority.label}):\n$verdict"
-                else "Top 5 podium ready above! (Download Brain in ☰ Settings for AI reasoning.)"
-            )
+            if (verdict != null) {
+                messages += ChatMessage(false, "🧠 Brain Top-5 Picks (${selectedPriority.label}):\n$verdict")
+            }
         }
     }
 
@@ -218,6 +249,10 @@ fun SmartShopV80App() {
             is RouteAction.StopScan -> {
                 SmartShopAccessibilityService.stopScan()
                 messages += ChatMessage(false, "Scan stopped.")
+            }
+            is RouteAction.OpenFolder -> {
+                currentFolder = action.folder
+                messages += ChatMessage(false, "Opened ${action.folder.title}.")
             }
             is RouteAction.BuildBom -> {
                 bomInput = action.goal
@@ -233,7 +268,7 @@ fun SmartShopV80App() {
                     return
                 }
                 scope.launch { db.dao().clearItems() }
-                SmartShopAccessibilityService.startAutonomousScan(action.query, targets, targetTotal = 110)
+                SmartShopAccessibilityService.startAutonomousScan(action.query, targets, targetTotal = 120)
                 messages += ChatMessage(false, "Hunting 100+ items across ${targets.joinToString(" + ") { it.displayName }} for \"${action.query}\" (${selectedPriority.label}). Will auto-return when finished...")
             }
             is RouteAction.GeneralChat -> {
@@ -241,7 +276,7 @@ fun SmartShopV80App() {
                     isThinking = true
                     val reply = LlamaBridge.chat(context, text, pipeline.top5)
                     isThinking = false
-                    messages += ChatMessage(false, reply ?: "Try asking \"shoes under 40 HKD\" or open ☰ Settings to download the Brain.")
+                    messages += ChatMessage(false, reply ?: "Try asking \"shoes under 40 HKD\", \"compare\", or open ☰ Settings to download the Brain.")
                 }
             }
         }
@@ -277,8 +312,8 @@ fun SmartShopV80App() {
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = CardDark, modifier = Modifier.width(270.dp)) {
                 Column(modifier = Modifier.statusBarsPadding().padding(16.dp)) {
-                    Text("SmartShop AI v8.0", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
-                    Text("Top 100 → Brain Top 5", color = AccentEmerald, fontSize = 12.sp)
+                    Text("SmartShop AI v9.0", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+                    Text("Hybrid Voice • Manual • Co-Pilot", color = AccentEmerald, fontSize = 11.sp)
                     Spacer(Modifier.height(14.dp))
                     AppFolder.entries.forEach { folder ->
                         val selected = currentFolder == folder
@@ -305,11 +340,7 @@ fun SmartShopV80App() {
             containerColor = BgDark,
             topBar = {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(CardDark)
-                        .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().background(CardDark).statusBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { scope.launch { drawerState.open() } }) {
@@ -330,41 +361,28 @@ fun SmartShopV80App() {
                         Text(
                             text = if (armed) "● ON" else "● OFF",
                             color = if (armed) AccentEmerald else Color(0xFFFCA5A5),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
+                            fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                         )
                     }
                     Spacer(Modifier.width(6.dp))
                     Surface(
-                        shape = CircleShape,
-                        color = CardElevated,
+                        shape = CircleShape, color = CardElevated,
                         modifier = Modifier.clickable { currentFolder = AppFolder.SETTINGS }
                     ) {
                         Text(
                             text = if (ModelManager.isModelReady(context)) "🧠" else "⬇",
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            softWrap = false,
+                            fontSize = 13.sp, maxLines = 1, softWrap = false,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                         )
                     }
                 }
             }
         ) { padding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
                 when (currentFolder) {
                     AppFolder.HOME -> {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            // Row 1: Marketplaces
                             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Marketplace.entries.forEach { mp ->
                                     val active = mp in selectedStores
@@ -384,7 +402,6 @@ fun SmartShopV80App() {
 
                             Spacer(Modifier.height(6.dp))
 
-                            // Row 2: Dynamic Priority Modes
                             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 ShoppingPriority.entries.forEach { p ->
                                     val active = selectedPriority == p
@@ -401,7 +418,6 @@ fun SmartShopV80App() {
 
                             Spacer(Modifier.height(6.dp))
 
-                            // Pipeline Banner
                             Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
                                 Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                     Column(modifier = Modifier.weight(1f)) {
@@ -414,20 +430,18 @@ fun SmartShopV80App() {
                                     if (isScanning) {
                                         TextButton(onClick = { SmartShopAccessibilityService.stopScan() }) { Text("Stop", color = Color(0xFFF87171), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                     } else if (pipeline.top100.isNotEmpty()) {
-                                        TextButton(onClick = { currentFolder = AppFolder.TOP_100 }) { Text("All ${pipeline.top100.size}", color = AccentEmerald, fontSize = 11.sp) }
+                                        TextButton(onClick = { currentFolder = AppFolder.COMPARE }) { Text("Compare", color = AccentEmerald, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                     }
                                 }
                             }
 
-                            // Hero Top-5 Visual Podium
                             if (pipeline.top5.isNotEmpty()) {
                                 Spacer(Modifier.height(8.dp))
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                                     itemsIndexed(pipeline.top5) { idx, c ->
                                         val badge = when (idx) { 0 -> "🏆 #1"; 1 -> "🥈 #2"; 2 -> "🥉 #3"; else -> "#${idx + 1}" }
                                         Surface(
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = CardElevated,
+                                            shape = RoundedCornerShape(16.dp), color = CardElevated,
                                             border = BorderStroke(1.dp, if (idx == 0) AccentEmerald else Color(0xFF334155)),
                                             modifier = Modifier.width(290.dp)
                                         ) {
@@ -475,7 +489,6 @@ fun SmartShopV80App() {
 
                             Spacer(Modifier.height(8.dp))
 
-                            // Chat stream
                             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(messages) { msg ->
                                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = if (msg.isUser) Alignment.CenterEnd else Alignment.CenterStart) {
@@ -491,21 +504,27 @@ fun SmartShopV80App() {
 
                             Spacer(Modifier.height(8.dp))
 
-                            // Bottom command bar
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Unified Bottom Bar: (+) Attach + Mic + Input + Go
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Surface(
                                     shape = CircleShape, color = CardElevated,
-                                    modifier = Modifier.size(44.dp).clickable {
+                                    modifier = Modifier.size(42.dp).clickable {
+                                        filePicker.launch(arrayOf("image/*", "text/csv", "text/plain", "application/pdf"))
+                                    }
+                                ) { Box(contentAlignment = Alignment.Center) { Text("+", color = AccentEmerald, fontSize = 22.sp, fontWeight = FontWeight.Bold) } }
+                                Surface(
+                                    shape = CircleShape, color = CardElevated,
+                                    modifier = Modifier.size(42.dp).clickable {
                                         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                                             putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (useTeluguVoice) "te-IN" else "en-IN")
                                         }
                                         runCatching { voiceLauncher.launch(intent) }.onFailure { Toast.makeText(context, "Voice unavailable", Toast.LENGTH_SHORT).show() }
                                     }
-                                ) { Box(contentAlignment = Alignment.Center) { Text("🎤", fontSize = 17.sp) } }
+                                ) { Box(contentAlignment = Alignment.Center) { Text("🎤", fontSize = 16.sp) } }
                                 OutlinedTextField(
                                     value = input, onValueChange = { input = it },
-                                    placeholder = { Text("shoes under 40 HKD fast...", color = TextMuted, fontSize = 13.sp) },
+                                    placeholder = { Text("Ask, speak, or tap + to upload...", color = TextMuted, fontSize = 12.sp) },
                                     modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(14.dp),
                                     colors = OutlinedTextFieldDefaults.colors(focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary, focusedBorderColor = AccentEmerald, unfocusedBorderColor = Color(0xFF334155))
                                 )
@@ -537,25 +556,44 @@ fun SmartShopV80App() {
                     }
 
                     AppFolder.COMPARE -> {
-                        val chosen = pipeline.top100.filter { it.id in compareIds }
-                        if (chosen.isEmpty()) {
-                            Text("Tap 'Compare' on up to 3 items in Command Center to compare them side-by-side.", color = TextMuted)
+                        val chosen = if (compareIds.size >= 2) pipeline.top100.filter { it.id in compareIds } else pipeline.top5.take(3)
+                        val insight = remember(chosen, selectedPriority) { ComparisonAnalyzer.analyze(chosen, selectedPriority) }
+                        if (insight == null) {
+                            Text("Run a scan first so I have at least 2 items to analyze.", color = TextMuted)
                         } else {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                item {
+                                    Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFF064E3B), border = BorderStroke(1.dp, AccentEmerald), modifier = Modifier.fillMaxWidth()) {
+                                        Column(modifier = Modifier.padding(14.dp)) {
+                                            Text("🧠 AI VERDICT (${selectedPriority.label})", color = AccentEmerald, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(insight.headline, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                            Spacer(Modifier.height(4.dp))
+                                            TextButton(onClick = { tts?.speak("${insight.headline}. ${insight.keyDifferences.joinToString(". ")}", TextToSpeech.QUEUE_FLUSH, null, null) }) {
+                                                Text("🔊 Read Full Trade-Offs", color = AccentEmerald, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
+                                item {
+                                    Surface(shape = RoundedCornerShape(14.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
+                                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("Key Differences & Trade-Offs", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                            insight.keyDifferences.forEach { diff -> Text("• $diff", color = TextMuted, fontSize = 12.sp) }
+                                        }
+                                    }
+                                }
                                 items(chosen) { c ->
-                                    Surface(shape = RoundedCornerShape(14.dp), color = CardElevated, modifier = Modifier.width(240.dp)) {
-                                        Column(modifier = Modifier.padding(12.dp)) {
-                                            Text(c.marketplace.displayName, color = AccentEmerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                            Text(c.title, color = TextPrimary, fontSize = 12.sp, maxLines = 2)
-                                            Text("HK$${c.effectiveCostHkd.toInt()} • Score ${c.finalScore.toInt()}/100", color = AccentAmber, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                            Spacer(Modifier.height(6.dp))
-                                            ScoreBar("Price", c.priceScore, Color(0xFF10B981))
-                                            ScoreBar("Sales", c.salesScore, Color(0xFF3B82F6))
-                                            ScoreBar("Trust", c.trustScore, Color(0xFFF59E0B))
-                                            ScoreBar("Safety", c.safetyScore, Color(0xFF8B5CF6))
-                                            ScoreBar("Value", c.valueScore, Color(0xFF06B6D4))
-                                            ScoreBar("Returns", c.returnSafetyScore, Color(0xFFEC4899))
-                                            ScoreBar("Speed", c.shippingSpeedScore, Color(0xFF22C55E))
+                                    val (pro, con) = insight.perItemTradeoffs[c.id] ?: ("Solid choice" to "Check size chart")
+                                    Surface(shape = RoundedCornerShape(14.dp), color = CardElevated, modifier = Modifier.fillMaxWidth()) {
+                                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(c.marketplace.displayName, color = AccentAmber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                Text("HK$${c.effectiveCostHkd.toInt()} • ${c.finalScore.toInt()}/100", color = AccentEmerald, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                            Text(c.title, color = TextPrimary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Text("✅ Best for: $pro", color = AccentEmerald, fontSize = 11.sp)
+                                            Text("⚠️ Watch out: $con", color = Color(0xFFFCA5A5), fontSize = 11.sp)
                                         }
                                     }
                                 }
@@ -566,12 +604,17 @@ fun SmartShopV80App() {
                     AppFolder.BOM -> {
                         val parts = IntelligenceSuite.buildProjectBom(bomInput)
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(value = bomInput, onValueChange = { bomInput = it }, label = { Text("Project Goal") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = bomInput, onValueChange = { bomInput = it }, label = { Text("Project Goal (e.g. design a drone, ESP32-S3)") }, modifier = Modifier.fillMaxWidth())
                             parts.forEach { (part, note) ->
                                 Surface(shape = RoundedCornerShape(10.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Text(part, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                        Text(note, color = AccentEmerald, fontSize = 11.sp)
+                                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(part, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                            Text(note, color = AccentEmerald, fontSize = 11.sp)
+                                        }
+                                        TextButton(onClick = { currentFolder = AppFolder.HOME; sendMessage(part) }) {
+                                            Text("Hunt", color = AccentAmber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
                                 }
                             }

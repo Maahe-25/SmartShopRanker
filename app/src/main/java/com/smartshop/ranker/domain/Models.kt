@@ -19,10 +19,10 @@ enum class RiskTier { LOW, MED, HIGH, BLOCK }
 enum class TrafficLight { GREEN, YELLOW, RED }
 
 enum class AppFolder(val title: String, val icon: String) {
-    HOME("Command Center", "🏠"),
+    HOME("Assistant Hub", "🏠"),
     TOP_100("Top 100 Pool", "📊"),
-    COMPARE("Compare Items", "⚖️"),
-    BOM("Project BOM", "🔧"),
+    COMPARE("AI Compare", "⚖️"),
+    BOM("Project Planner", "🔧"),
     VAULT("Receipt Vault", "🧾"),
     ALERTS("Price Alerts", "🔔"),
     SETTINGS("Settings & Brain", "⚙️")

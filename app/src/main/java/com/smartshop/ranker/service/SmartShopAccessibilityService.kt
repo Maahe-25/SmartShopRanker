@@ -2,6 +2,7 @@ package com.smartshop.ranker.service
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.app.ActivityOptions
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -52,14 +53,19 @@ class SmartShopAccessibilityService : AccessibilityService() {
         private val _scanCompleteCounter = MutableStateFlow(0)
         val scanCompleteCounter: StateFlow<Int> = _scanCompleteCounter
 
-        fun startAutonomousScan(query: String, marketplaces: List<Marketplace>, targetTotal: Int = 110) {
+        fun startAutonomousScan(query: String, marketplaces: List<Marketplace>, targetTotal: Int = 120) {
             instance?.runAutonomousScan(query, marketplaces, targetTotal)
         }
 
         fun stopScan() { instance?.cancelScan() }
 
         fun openProductNative(context: Context, mp: Marketplace, title: String, itemId: String?, productUrl: String?) {
-            val q = Uri.encode(title.take(36))
+            val safeQuery = if (title.contains("store chat wishlist", ignoreCase = true) || title.length < 6) {
+                currentKeyword.ifBlank { title }
+            } else {
+                title.take(36)
+            }
+            val q = Uri.encode(safeQuery)
             val deepLinks = buildList {
                 if (mp == Marketplace.TAOBAO && !itemId.isNullOrBlank()) {
                     add("taobao://item.taobao.com/item.htm?id=$itemId")
@@ -89,7 +95,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
             }
 
             (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(
-                ClipData.newPlainText("SmartShopQuery", title.take(36))
+                ClipData.newPlainText("SmartShopQuery", safeQuery)
             )
 
             val installedPkg = mp.packageNames.firstOrNull { context.packageManager.getLaunchIntentForPackage(it) != null }
@@ -131,18 +137,21 @@ class SmartShopAccessibilityService : AccessibilityService() {
         scanJob = scope.launch {
             val dao = AppDatabase.getInstance(applicationContext).dao()
             try {
-                val perStoreTarget = (targetTotal / marketplaces.size.coerceAtLeast(1)).coerceAtLeast(35)
+                val perStoreTarget = (targetTotal / marketplaces.size.coerceAtLeast(1)).coerceAtLeast(40)
                 for (mp in marketplaces) {
                     if (!isActive) break
-                    _statusText.value = "Opening ${mp.displayName} for \"$query\"..."
+                    _statusText.value = "Opening ${mp.displayName} for "$query"..."
                     openProductNative(this@SmartShopAccessibilityService, mp, query, null, null)
                     delay(2800)
                     withContext(Dispatchers.Main) { tryFillSearchInput(query) }
                     delay(1400)
 
                     var scrolls = 0
-                    val maxScrolls = 22
+                    val maxScrolls = 45
                     var storeCount = 0
+                    var lastCount = 0
+                    var stalledPasses = 0
+
                     while (isActive && scrolls < maxScrolls && storeCount < perStoreTarget) {
                         val totalNow = dao.countForKeyword(query)
                         _scannedCount.value = totalNow
@@ -154,25 +163,56 @@ class SmartShopAccessibilityService : AccessibilityService() {
 
                         withContext(Dispatchers.Main) { performScrollDown() }
                         scrolls++
+                        delay(1600)
+
                         storeCount = dao.countForKeyword(query)
-                        delay(1250)
+                        if (storeCount == lastCount) {
+                            stalledPasses++
+                            if (stalledPasses >= 6) break
+                        } else {
+                            stalledPasses = 0
+                            lastCount = storeCount
+                        }
                     }
                 }
             } finally {
                 _scannedCount.value = dao.countForKeyword(query)
                 _isScanning.value = false
-                _statusText.value = "Collected ${_scannedCount.value} items → Returning to SmartShop..."
+                _statusText.value = "Collected ${_scannedCount.value} items → Returning..."
                 _scanCompleteCounter.value += 1
-                // Always return user back to SmartShop automatically!
                 withContext(NonCancellable) {
-                    delay(300)
-                    val returnIntent = packageManager.getLaunchIntentForPackage(packageName)
-                    if (returnIntent != null) {
-                        returnIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        runCatching { startActivity(returnIntent) }
-                    }
+                    delay(250)
+                    returnToSmartShop()
                 }
             }
+        }
+    }
+
+    private fun returnToSmartShop() {
+        val returnIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        } ?: return
+
+        val started = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val opts = ActivityOptions.makeBasic()
+                    .setPendingIntentCreatorBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                startActivity(returnIntent, opts.toBundle())
+            } else {
+                startActivity(returnIntent)
+            }
+            true
+        }.getOrDefault(false)
+
+        if (!started) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            runCatching { startActivity(returnIntent) }
         }
     }
 
@@ -248,7 +288,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
             moveTo(x, dm.heightPixels * 0.80f)
             lineTo(x, dm.heightPixels * 0.22f)
         }
-        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 340)).build(), null, null)
+        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 360)).build(), null, null)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
