@@ -222,7 +222,6 @@ fun SmartShopExecutiveDashboard() {
             brainVerdict = verdict
             if (verdict != null) {
                 messages += ChatMessage(false, "🧠 Brain Top-3 Decision:\n$verdict")
-$verdict")
             } else {
                 messages += ChatMessage(false, "Top 3 visual podium is ready above! (Tap Get Brain in the top bar for AI reasoning commentary.)")
             }
