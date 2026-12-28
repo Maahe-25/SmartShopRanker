@@ -4,7 +4,7 @@ import com.smartshop.ranker.domain.*
 import kotlin.math.log10
 
 object IntelligenceSuite {
-    private val packRegex = Regex("(?i)(\d{1,2})\s*(?:pcs|pc|pack|pairs|件|双|个|装)")
+    private val packRegex = Regex("(?i)(\\d{1,2})\\s*(?:pcs|pc|pack|pairs|件|双|个|装)")
 
     fun detectPackCount(title: String): Int {
         if (title.contains("buy one, get one", true) || title.contains("buy 1 get 1", true) || title.contains("买一送一")) return 2
@@ -156,3 +156,6 @@ object IntelligenceSuite {
         }
     }
 }
+```[cite: 59]
+
+Replace the file contents, commit, and push to **`main`**. That clears the `compileDebugKotlin` error so GitHub Actions can continue through `testDebugUnitTest` and `assembleDebug`.
