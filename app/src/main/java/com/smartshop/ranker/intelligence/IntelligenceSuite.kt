@@ -16,13 +16,20 @@ object IntelligenceSuite {
         val bestCashback = activeCards.maxOfOrNull { it.cashbackPercent } ?: 0.0
 
         // Dynamic 7-factor weights summing to 100
-        val (wPrice, wSales, wTrust, wSafety, wValue, wReturn, wSpeed) = when (priority) {
+        val weights = when (priority) {
             ShoppingPriority.BALANCED -> listOf(22f, 20f, 12f, 18f, 10f, 9f, 9f)
             ShoppingPriority.LOWEST_COST -> listOf(42f, 12f, 8f, 12f, 16f, 5f, 5f)
             ShoppingPriority.FAST_DELIVERY -> listOf(14f, 12f, 10f, 14f, 8f, 8f, 34f)
             ShoppingPriority.MAX_SAFETY -> listOf(10f, 14f, 16f, 32f, 6f, 18f, 4f)
             ShoppingPriority.BEST_RATED -> listOf(10f, 30f, 28f, 12f, 8f, 7f, 5f)
         }
+        val wPrice = weights[0]
+        val wSales = weights[1]
+        val wTrust = weights[2]
+        val wSafety = weights[3]
+        val wValue = weights[4]
+        val wReturn = weights[5]
+        val wSpeed = weights[6]
 
         var rejected = 0
         val valid = rawPool.mapNotNull { c ->
