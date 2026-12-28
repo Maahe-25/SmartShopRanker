@@ -20,6 +20,15 @@ data class ScannedItemEntity(
     val capturedAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "price_history")
+data class PriceHistoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val itemKey: String,
+    val marketplace: String,
+    val landedHkd: Double,
+    val recordedAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "receipt_vault")
 data class ReceiptVaultEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -50,8 +59,14 @@ interface SmartShopDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertItem(item: ScannedItemEntity)
 
+    @Query("UPDATE scanned_items SET productUrl = :url, itemId = :itemId WHERE title = :title")
+    suspend fun updateProductLink(title: String, url: String?, itemId: String?)
+
     @Query("DELETE FROM scanned_items")
     suspend fun clearItems()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPriceSnapshot(snapshot: PriceHistoryEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveReceipt(receipt: ReceiptVaultEntity)
@@ -66,13 +81,17 @@ interface SmartShopDao {
     fun observeAlerts(): Flow<List<PriceAlertEntity>>
 }
 
-@Database(entities = [ScannedItemEntity::class, ReceiptVaultEntity::class, PriceAlertEntity::class], version = 1, exportSchema = false)
+@Database(
+    entities = [ScannedItemEntity::class, PriceHistoryEntity::class, ReceiptVaultEntity::class, PriceAlertEntity::class],
+    version = 2,
+    exportSchema = false
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): SmartShopDao
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
         fun getInstance(context: Context): AppDatabase = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "smartshop_v90.db")
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "smartshop_v100.db")
                 .fallbackToDestructiveMigration().build().also { INSTANCE = it }
         }
     }

@@ -23,6 +23,7 @@ import com.smartshop.ranker.domain.Marketplace
 import com.smartshop.ranker.extraction.ProductParser
 import com.smartshop.ranker.extraction.TextBlock
 import com.smartshop.ranker.memory.AppDatabase
+import com.smartshop.ranker.memory.PriceHistoryEntity
 import com.smartshop.ranker.memory.ScannedItemEntity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -140,7 +141,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
                 val perStoreTarget = (targetTotal / marketplaces.size.coerceAtLeast(1)).coerceAtLeast(40)
                 for (mp in marketplaces) {
                     if (!isActive) break
-                    _statusText.value = "Opening ${mp.displayName} for "$query"..."
+                    _statusText.value = "Opening ${mp.displayName} for \"$query\"..."
                     openProductNative(this@SmartShopAccessibilityService, mp, query, null, null)
                     delay(2800)
                     withContext(Dispatchers.Main) { tryFillSearchInput(query) }
@@ -268,6 +269,13 @@ class SmartShopAccessibilityService : AccessibilityService() {
                         salesVolume = c.salesVolume,
                         productUrl = c.productUrl,
                         itemId = c.itemId
+                    )
+                )
+                dao.insertPriceSnapshot(
+                    PriceHistoryEntity(
+                        itemKey = c.itemId ?: c.title.take(28),
+                        marketplace = c.marketplace.name,
+                        landedHkd = c.landedCostHkd
                     )
                 )
             }

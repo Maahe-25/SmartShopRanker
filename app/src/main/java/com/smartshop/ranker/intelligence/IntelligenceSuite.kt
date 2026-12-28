@@ -4,16 +4,27 @@ import com.smartshop.ranker.domain.*
 import kotlin.math.log10
 
 object IntelligenceSuite {
+    private val packRegex = Regex("(?i)(\d{1,2})\s*(?:pcs|pc|pack|pairs|件|双|个|装)")
+
+    fun detectPackCount(title: String): Int {
+        if (title.contains("buy one, get one", true) || title.contains("buy 1 get 1", true) || title.contains("买一送一")) return 2
+        val m = packRegex.find(title) ?: return 1
+        return (m.groupValues[1].toIntOrNull() ?: 1).coerceIn(1, 20)
+    }
+
     fun runPipeline(
         rawPool: List<ProductCandidate>,
         activeCards: List<CardPerk>,
         maxHkdBudget: Double? = null,
-        priority: ShoppingPriority = ShoppingPriority.BALANCED
+        priority: ShoppingPriority = ShoppingPriority.BALANCED,
+        shippingBufferHkd: Double = 0.0
     ): PipelineResult {
         if (rawPool.isEmpty()) return PipelineResult(0, 0, emptyList(), emptyList(), 0.0, priority)
         val prices = rawPool.map { it.landedCostHkd.takeIf { p -> p > 0 } ?: it.totalPrice }.sorted()
         val medianHkd = prices[prices.size / 2]
-        val bestCashback = activeCards.maxOfOrNull { it.cashbackPercent } ?: 0.0
+
+        // Best net card adjustment = cashback - fx fee
+        val bestNetDiscountPct = activeCards.maxOfOrNull { it.cashbackPercent - it.fxFeePercent } ?: 0.0
 
         val weights = when (priority) {
             ShoppingPriority.BALANCED -> listOf(22f, 20f, 12f, 18f, 10f, 9f, 9f)
@@ -32,8 +43,11 @@ object IntelligenceSuite {
 
         var rejected = 0
         val valid = rawPool.mapNotNull { c ->
-            val p = c.landedCostHkd.takeIf { it > 0 } ?: c.totalPrice
-            val effective = p * (1.0 - bestCashback / 100.0)
+            val p = (c.landedCostHkd.takeIf { it > 0 } ?: c.totalPrice) + shippingBufferHkd
+            val effective = (p * (1.0 - bestNetDiscountPct / 100.0)).coerceAtLeast(0.5)
+            val packCount = detectPackCount(c.title)
+            val unitPrice = effective / packCount
+
             if (maxHkdBudget != null && effective > maxHkdBudget) {
                 rejected++
                 return@mapNotNull null
@@ -51,7 +65,7 @@ object IntelligenceSuite {
                 RiskTier.HIGH, RiskTier.BLOCK -> TrafficLight.RED
             }
 
-            val priceScore = (medianHkd / effective.coerceAtLeast(1.0)).coerceIn(0.15, 1.0).toFloat()
+            val priceScore = (medianHkd / unitPrice.coerceAtLeast(1.0)).coerceIn(0.15, 1.0).toFloat()
             val salesScore = c.salesVolume?.let { (log10(it + 1.0) / 4.0).coerceIn(0.15, 1.0).toFloat() } ?: 0.30f
             val trustScore = c.rating?.let { (it / 5.0).coerceIn(0.2, 1.0).toFloat() } ?: 0.68f
             val safetyScore = ((100 - risk) / 100.0).coerceIn(0.0, 1.0).toFloat()
@@ -81,6 +95,9 @@ object IntelligenceSuite {
 
             c.copy(
                 effectiveCostHkd = effective,
+                unitPriceHkd = unitPrice,
+                packCount = packCount,
+                hasDirectLink = !c.productUrl.isNullOrBlank() || !c.itemId.isNullOrBlank(),
                 finalScore = finalScore,
                 priceScore = priceScore,
                 salesScore = salesScore,

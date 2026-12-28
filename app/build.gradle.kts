@@ -13,8 +13,8 @@ android {
         applicationId = "com.smartshop.ranker"
         minSdk = 26
         targetSdk = 35
-        versionCode = 90
-        versionName = "9.0.0"
+        versionCode = 100
+        versionName = "10.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

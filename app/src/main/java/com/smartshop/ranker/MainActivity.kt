@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
         handleIncomingShare(intent)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = BgDark, surface = CardDark, primary = AccentEmerald)) {
-                SmartShopV90App()
+                SmartShopV100App()
             }
         }
     }
@@ -131,7 +131,7 @@ private fun ScoreBar(label: String, value: Float, color: Color) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SmartShopV90App() {
+fun SmartShopV100App() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -160,8 +160,8 @@ fun SmartShopV90App() {
     val compareIds = remember { mutableStateListOf<Long>() }
 
     val activeCards = buildList {
-        if (activeCardVisa) add(CardPerk("Visa 5%", 5.0))
-        if (activeCardAlipay) add(CardPerk("AlipayHK 3%", 3.0))
+        if (activeCardVisa) add(CardPerk("Visa 5%", 5.0, fxFeePercent = 1.95))
+        if (activeCardAlipay) add(CardPerk("AlipayHK 3%", 3.0, fxFeePercent = 0.0))
     }
 
     val pipeline = remember(rawItems, activeCardVisa, activeCardAlipay, activeMaxHkd, selectedPriority) {
@@ -192,11 +192,10 @@ fun SmartShopV90App() {
 
     val messages = remember {
         mutableStateListOf(
-            ChatMessage(false, "SmartShop AI v9.0 ready! Use voice (🎤), type manually, or tap (+) to attach a screenshot/CSV/spec sheet. Ask for any item (e.g. \"shoes under 40 HKD fast\"), say \"compare\", or say \"design a drone\".")
+            ChatMessage(false, "SmartShop AI v10.0 ready! Use voice (🎤), type manually, or tap (+) to attach an image/CSV/PDF. True landed cost (FX + cashback + pack count), price history, and real trade-off analysis are active.")
         )
     }
 
-    // Unified (+) File Picker (images, CSV, text, PDF)
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
@@ -293,9 +292,9 @@ fun SmartShopV90App() {
     fun exportCsv() {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, "smartshop_top100.csv")
-        val header = "Rank,Marketplace,Title,EffectiveHKD,Sales,Score,Durability\n"
+        val header = "Rank,Marketplace,Title,EffectiveHKD,UnitHKD,Packs,Sales,Score,Durability\n"
         val rows = pipeline.top100.mapIndexed { i, c ->
-            "${i + 1},${c.marketplace.displayName},\"${c.title.replace("\"", "'")}\",${c.effectiveCostHkd.toInt()},${c.salesVolume ?: 0},${c.finalScore.toInt()},${c.durabilityHint}"
+            "${i + 1},${c.marketplace.displayName},\"${c.title.replace("\"", "'")}\",${c.effectiveCostHkd.toInt()},${c.unitPriceHkd.toInt()},${c.packCount},${c.salesVolume ?: 0},${c.finalScore.toInt()},${c.durabilityHint}"
         }.joinToString("\n")
         file.writeText(header + rows)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -312,7 +311,7 @@ fun SmartShopV90App() {
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = CardDark, modifier = Modifier.width(270.dp)) {
                 Column(modifier = Modifier.statusBarsPadding().padding(16.dp)) {
-                    Text("SmartShop AI v9.0", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+                    Text("SmartShop AI v10.0", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
                     Text("Hybrid Voice • Manual • Co-Pilot", color = AccentEmerald, fontSize = 11.sp)
                     Spacer(Modifier.height(14.dp))
                     AppFolder.entries.forEach { folder ->
@@ -451,7 +450,8 @@ fun SmartShopV90App() {
                                                     Text("${c.finalScore.toInt()}/100", color = AccentEmerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                                 }
                                                 Text(c.title, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 4.dp))
-                                                Text("HK$${c.effectiveCostHkd.toInt()} • ${c.salesVolume ?: "N/A"} sold • ${c.durabilityHint}", color = AccentEmerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                val packTag = if (c.packCount > 1) " (${c.packCount}-pk • HK$${c.unitPriceHkd.toInt()}/ea)" else ""
+                                                Text("HK$${c.effectiveCostHkd.toInt()}$packTag • ${c.salesVolume ?: "N/A"} sold • ${c.durabilityHint}", color = AccentEmerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                                 Spacer(Modifier.height(4.dp))
                                                 ScoreBar("Price", c.priceScore, Color(0xFF10B981))
                                                 ScoreBar("Sales", c.salesScore, Color(0xFF3B82F6))
@@ -504,7 +504,6 @@ fun SmartShopV90App() {
 
                             Spacer(Modifier.height(8.dp))
 
-                            // Unified Bottom Bar: (+) Attach + Mic + Input + Go
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Surface(
                                     shape = CircleShape, color = CardElevated,
@@ -672,7 +671,7 @@ fun SmartShopV90App() {
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = activeCardVisa, onClick = { activeCardVisa = !activeCardVisa }, label = { Text("Visa 5%") })
+                                FilterChip(selected = activeCardVisa, onClick = { activeCardVisa = !activeCardVisa }, label = { Text("Visa 5% (-1.95% FX)") })
                                 FilterChip(selected = activeCardAlipay, onClick = { activeCardAlipay = !activeCardAlipay }, label = { Text("AlipayHK 3%") })
                             }
                             FilterChip(selected = useTeluguVoice, onClick = { useTeluguVoice = !useTeluguVoice }, label = { Text(if (useTeluguVoice) "Voice: Telugu (తె)" else "Voice: English (EN)") })

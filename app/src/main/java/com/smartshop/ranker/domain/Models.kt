@@ -38,6 +38,8 @@ data class ProductCandidate(
     val totalPrice: Double,
     val landedCostHkd: Double = 0.0,
     val effectiveCostHkd: Double = 0.0,
+    val unitPriceHkd: Double = 0.0,
+    val packCount: Int = 1,
     val rating: Double? = null,
     val salesVolume: Int? = null,
     val productUrl: String? = null,
@@ -54,10 +56,11 @@ data class ProductCandidate(
     val trafficLight: TrafficLight = TrafficLight.GREEN,
     val redFlagReasons: List<String> = emptyList(),
     val durabilityHint: String = "Verified",
+    val hasDirectLink: Boolean = false,
     val capturedAt: Long = System.currentTimeMillis()
 )
 
-data class CardPerk(val name: String, val cashbackPercent: Double)
+data class CardPerk(val name: String, val cashbackPercent: Double, val fxFeePercent: Double = 0.0)
 
 data class PipelineResult(
     val totalScanned: Int,

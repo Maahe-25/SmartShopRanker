@@ -9,6 +9,7 @@ object ScamRules {
         ScamRule("Decoy SKU (sample/deposit)", Regex("样品|定金|订金|补差价|专拍|邮费链接|1元拍|sample only|deposit only", RegexOption.IGNORE_CASE), 55, true),
         ScamRule("Counterfeit/replica", Regex("高仿|原单|A货|精仿|复刻|1:1|first copy|replica|aaa quality", RegexOption.IGNORE_CASE), 60, true),
         ScamRule("Off-platform scam", Regex("加微信|加V|微信号|私聊下单|whatsapp|telegram", RegexOption.IGNORE_CASE), 70, true),
+        ScamRule("Accessory/SKU trap", Regex("鞋带|鞋垫|配件|单卖|壳|膜|shoelace only|insole only|case only", RegexOption.IGNORE_CASE), 45, false),
         ScamRule("Excluded HK shipping", Regex("不发香港|港澳台不包邮|香港需补运费|不发港澳台"), 25),
         ScamRule("No returns", Regex("不支持7天无理由|不支持退换|售出不退|non-returnable|no returns", RegexOption.IGNORE_CASE), 20),
         ScamRule("Sizing/defect risk", Regex("漏水|假货|尺码偏小|掉色|太薄|overheat|thin fabric|wrong size", RegexOption.IGNORE_CASE), 10)
