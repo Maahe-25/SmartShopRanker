@@ -161,7 +161,7 @@ fun SmartShopPlayStoreScreen() {
                     Marketplace.AMAZON -> "https://www.amazon.com/s?k=$q"
                     Marketplace.FLIPKART -> "https://www.flipkart.com/search?q=$q"
                 }
-                messages += ChatMessage(false, "Opening ${mp.displayName} for "${action.query}". Share any listing or screenshot back to SmartShop for an instant Red-Flag X-Ray!")
+                messages += ChatMessage(false, "Opening ${mp.displayName} for \"${action.query}\". Share any listing or screenshot back to SmartShop for an instant Red-Flag X-Ray!")
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) }
             }
             is RouteAction.ExportCsv -> messages += ChatMessage(false, "CSV ready (${ranked.size} items analyzed).")
