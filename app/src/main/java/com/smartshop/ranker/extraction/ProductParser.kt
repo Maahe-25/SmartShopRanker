@@ -134,6 +134,3 @@ object ProductParser {
         return null
     }
 }
-```[cite: 95]
-
-2. Commit **`ProductParser.kt`** and push to **`main`**. (If you didn't separately update **`app/src/main/java/com/smartshop/ranker/router/RuleRouter.kt`**, replace it with the double-escaped `RuleRouter.kt` from the previous turn before pushing.)
