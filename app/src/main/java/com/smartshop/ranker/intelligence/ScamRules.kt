@@ -26,8 +26,8 @@ object ScamRules {
             }
         }
         if (medianHkd > 0 && landedHkd < medianHkd * 0.40) { score += 45; hits += "Bait price (<40% median)" }
-        if (salesVolume == null || salesVolume < 10) { score += 20; hits += "Low/missing sales" }
-        if (sellerRating != null && sellerRating < 4.3) { score += 20; hits += "Low seller rating (<4.3★)" }
+        if (salesVolume != null && salesVolume < 10) { score += 15; hits += "Very low sales (<10)" }
+        if (sellerRating != null && sellerRating < 4.3) { score += 20; hits += "Low rating (<4.3★)" }
         val clamped = score.coerceIn(0, 100)
         val tier = when { blocked || clamped >= 70 -> RiskTier.BLOCK; clamped >= 50 -> RiskTier.HIGH; clamped >= 25 -> RiskTier.MED; else -> RiskTier.LOW }
         return Triple(tier, clamped, hits.distinct())

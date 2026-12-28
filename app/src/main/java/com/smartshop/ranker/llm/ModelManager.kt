@@ -24,11 +24,7 @@ object ModelManager {
     val progress: StateFlow<Float> = _progress
 
     fun modelFile(context: Context): File = File(context.filesDir, MODEL_FILENAME)
-
-    fun isModelReady(context: Context): Boolean {
-        val f = modelFile(context)
-        return f.exists() && f.length() > 100_000_000L
-    }
+    fun isModelReady(context: Context): Boolean = modelFile(context).let { it.exists() && it.length() > 100_000_000L }
 
     suspend fun downloadResumable(context: Context) = withContext(Dispatchers.IO) {
         val free = StatFs(context.filesDir.absolutePath).availableBytes
@@ -43,8 +39,7 @@ object ModelManager {
         runCatching {
             val conn = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
                 if (existingBytes > 0) setRequestProperty("Range", "bytes=$existingBytes-")
-                connectTimeout = 15_000
-                readTimeout = 30_000
+                connectTimeout = 15_000; readTimeout = 30_000
             }
             val total = conn.contentLengthLong + existingBytes
             _state.value = "Downloading Q4_0 brain..."
@@ -54,10 +49,8 @@ object ModelManager {
                     val buf = ByteArray(16 * 1024)
                     var downloaded = existingBytes
                     while (true) {
-                        val n = input.read(buf)
-                        if (n == -1) break
-                        raf.write(buf, 0, n)
-                        downloaded += n
+                        val n = input.read(buf); if (n == -1) break
+                        raf.write(buf, 0, n); downloaded += n
                         if (total > 0) _progress.value = (downloaded.toFloat() / total).coerceIn(0f, 1f)
                     }
                 }
@@ -75,11 +68,7 @@ object ModelManager {
         val md = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buf = ByteArray(8192)
-            while (true) {
-                val n = input.read(buf)
-                if (n == -1) break
-                md.update(buf, 0, n)
-            }
+            while (true) { val n = input.read(buf); if (n == -1) break; md.update(buf, 0, n) }
         }
         return md.digest().joinToString("") { "%02x".format(it) }
     }

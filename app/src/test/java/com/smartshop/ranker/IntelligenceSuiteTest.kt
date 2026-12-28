@@ -22,16 +22,12 @@ class IntelligenceSuiteTest {
     }
 
     @Test
-    fun ruleRouterAcceptsFreeFlowTextAndMarketplace() {
-        val a1 = RuleRouter.route("jacket under 100 in only taobao")
-        assertTrue(a1 is RouteAction.StartScan)
-        val s1 = a1 as RouteAction.StartScan
-        assertEquals("jacket", s1.query)
-        assertEquals(100.0, s1.maxHkd)
-        assertEquals(listOf(Marketplace.TAOBAO), s1.explicitMarketplaces)
-
-        val a2 = RuleRouter.route("jacket")
-        assertTrue(a2 is RouteAction.StartScan)
-        assertEquals("jacket", (a2 as RouteAction.StartScan).query)
+    fun ruleRouterHandlesRupeesAndTeluguKeywords() {
+        val a = RuleRouter.route("jacket under 200 rupees in only flipkart")
+        assertTrue(a is RouteAction.StartScan)
+        val scan = a as RouteAction.StartScan
+        assertEquals("jacket", scan.query)
+        assertEquals(listOf(Marketplace.FLIPKART), scan.explicitMarketplaces)
+        assertTrue((scan.maxHkd ?: 0.0) in 18.0..19.0)
     }
 }

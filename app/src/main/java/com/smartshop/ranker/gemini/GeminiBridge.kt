@@ -9,21 +9,21 @@ import com.smartshop.ranker.domain.IntelligenceReport
 import java.io.File
 
 object GeminiBridge {
-    const val CSV_SCHEMA_VERSION = "4.1"
+    const val CSV_SCHEMA_VERSION = "4.2"
 
     fun buildCsv(reports: List<IntelligenceReport>): String {
-        val header = "schema_version,Rank,Source,Legitimacy,Risk,Confidence,Score,Title,Currency,Price,Landed_HKD,Sales,Rating,Verdict,Direct_URL"
+        val header = "schema_version,Rank,Source,Risk,Confidence,Score,Title,Currency,Price,Landed_HKD,Sales,Rating,Verdict"
         fun esc(s: String) = "\"${s.replace("\"", "\"\"")}\""
         val rows = reports.take(20).mapIndexed { idx, r ->
             val c = r.candidate
-            listOf(CSV_SCHEMA_VERSION, idx + 1, c.marketplace.name, esc(r.legitimacyStatus), c.riskTier.name, c.confidence.name, "%.2f".format(c.finalScore), esc(c.title), esc(c.currencySymbol), "%.2f".format(c.totalPrice), "%.2f".format(c.landedCostHkd), c.salesVolume ?: "N/A", c.rating ?: "N/A", esc(r.plainEnglishVerdict), esc(c.productUrl ?: "")).joinToString(",")
+            listOf(CSV_SCHEMA_VERSION, idx + 1, c.marketplace.name, c.riskTier.name, c.confidence.name, "%.1f".format(c.finalScore), esc(c.title), esc(c.currencySymbol), "%.2f".format(c.totalPrice), "%.2f".format(c.landedCostHkd), c.salesVolume ?: "N/A", c.rating ?: "N/A", esc(r.plainEnglishVerdict)).joinToString(",")
         }
         return (listOf(header) + rows).joinToString("\n")
     }
 
     fun exportAndShareCsv(context: Context, reports: List<IntelligenceReport>) {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "smartshop_v41_top20_${System.currentTimeMillis()}.csv")
+        val file = File(dir, "smartshop_v42_top20_${System.currentTimeMillis()}.csv")
         file.writeText(buildCsv(reports), Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
@@ -34,12 +34,10 @@ object GeminiBridge {
 
     fun sendSingleQueryToCloudGemini(context: Context, query: String, reports: List<IntelligenceReport>) {
         val prompt = "Cloud deep-reasoning request for '$query':\n${buildCsv(reports.take(10))}"
-        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-            .setPrimaryClip(ClipData.newPlainText("SmartShopCloud", prompt))
+        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("SmartShopCloud", prompt))
         runCatching {
             context.startActivity(Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"; putExtra(Intent.EXTRA_TEXT, prompt)
-                setPackage("com.google.android.apps.bard"); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                type = "text/plain"; putExtra(Intent.EXTRA_TEXT, prompt); setPackage("com.google.android.apps.bard"); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             })
         }
     }

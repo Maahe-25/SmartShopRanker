@@ -16,21 +16,16 @@ data class ProductEntity(
     val landedCostHkd: Double,
     val rating: Double?,
     val salesVolume: Int?,
-    val reviewCount: Int?,
-    val productUrl: String?,
-    val itemId: String?,
     val capturedAt: Long
 )
 
-@Entity(tableName = "watchlist")
-data class WatchlistEntity(
-    @PrimaryKey val itemKey: String,
+@Entity(tableName = "owned_gear")
+data class OwnedGearEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val marketplace: String,
-    val targetHkd: Double,
-    val lastHkd: Double,
-    val productUrl: String?,
-    val addedAt: Long = System.currentTimeMillis()
+    val paidHkd: Double,
+    val boughtAt: Long = System.currentTimeMillis()
 )
 
 @Dao
@@ -48,16 +43,19 @@ interface SmartShopDao {
     suspend fun clearProducts()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertWatch(entity: WatchlistEntity)
+    suspend fun markOwned(entity: OwnedGearEntity)
+
+    @Query("SELECT * FROM owned_gear ORDER BY boughtAt DESC")
+    fun observeOwned(): Flow<List<OwnedGearEntity>>
 }
 
-@Database(entities = [ProductEntity::class, WatchlistEntity::class], version = 5, exportSchema = false)
+@Database(entities = [ProductEntity::class, OwnedGearEntity::class], version = 6, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): SmartShopDao
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
         fun getInstance(context: Context): AppDatabase = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "smartshop_v41.db")
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "smartshop_v42.db")
                 .fallbackToDestructiveMigration().build().also { INSTANCE = it }
         }
     }

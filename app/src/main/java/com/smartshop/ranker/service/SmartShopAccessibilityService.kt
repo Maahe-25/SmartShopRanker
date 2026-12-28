@@ -3,11 +3,17 @@ package com.smartshop.ranker.service
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.smartshop.ranker.domain.Marketplace
 import com.smartshop.ranker.extraction.ProductParser
 import com.smartshop.ranker.extraction.TextBlock
@@ -16,16 +22,20 @@ import com.smartshop.ranker.memory.ProductEntity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.tasks.await
+import java.util.concurrent.Executors
 
 class SmartShopAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var scanJob: Job? = null
+    private val ocrExecutor = Executors.newSingleThreadExecutor()
+    private val recognizer by lazy { TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()) }
 
     companion object {
         @Volatile var instance: SmartShopAccessibilityService? = null
         @Volatile var isBound: Boolean = false
         @Volatile var currentKeyword: String = ""
-        @Volatile var targetPerMarketplace: Int = 50
+        @Volatile var activeMarketplace: Marketplace = Marketplace.TAOBAO
 
         private val _statusText = MutableStateFlow("Ready")
         val statusText: StateFlow<String> = _statusText
@@ -36,9 +46,8 @@ class SmartShopAccessibilityService : AccessibilityService() {
         private val _scanCompleteCounter = MutableStateFlow(0)
         val scanCompleteCounter: StateFlow<Int> = _scanCompleteCounter
 
-        fun startScan(query: String, marketplaces: List<Marketplace>, perMp: Int = 50) {
-            targetPerMarketplace = perMp
-            instance?.runMultiMarketplaceScan(query, marketplaces)
+        fun startScan(query: String, marketplaces: List<Marketplace>, perMp: Int = 40) {
+            instance?.runMultiMarketplaceScan(query, marketplaces, perMp)
         }
 
         fun stopScan() { instance?.cancelScan() }
@@ -49,7 +58,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
         instance = this; isBound = true; _statusText.value = "Co-Pilot Ready"
     }
 
-    private fun runMultiMarketplaceScan(query: String, marketplaces: List<Marketplace>) {
+    private fun runMultiMarketplaceScan(query: String, marketplaces: List<Marketplace>, targetCount: Int) {
         cancelScan()
         _isScanning.value = true
         currentKeyword = query
@@ -58,24 +67,68 @@ class SmartShopAccessibilityService : AccessibilityService() {
             val dao = AppDatabase.getInstance(applicationContext).dao()
             for (mp in marketplaces) {
                 if (!isActive) break
+                activeMarketplace = mp
                 _statusText.value = "Opening ${mp.displayName} for \"$query\"..."
                 openMarketplaceNative(mp, query)
-                delay(2800)
+                delay(3000)
 
                 var scrolls = 0
-                val maxScrolls = 12
+                val maxScrolls = 8
                 while (isActive && scrolls < maxScrolls) {
                     val count = dao.countForKeyword(query)
-                    _statusText.value = "Scanning ${mp.displayName}: $count / $targetPerMarketplace"
-                    if (count >= targetPerMarketplace) break
+                    _statusText.value = "Scanning ${mp.displayName}: $count / $targetCount (scroll ${scrolls + 1}/$maxScrolls)"
+                    if (count >= targetCount) break
+
+                    // If node tree returned 0 after first screen, trigger OCR screenshot fallback!
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        runOcrScreenshot(mp, query, dao)
+                    }
+
                     withContext(Dispatchers.Main) { performScrollDown() }
                     scrolls++
-                    delay(1500)
+                    delay(1700)
                 }
             }
             _isScanning.value = false
-            _statusText.value = "Scan complete — analyzing Top 3..."
+            _statusText.value = "Scan complete — returning to SmartShop..."
             _scanCompleteCounter.value += 1
+
+            // AUTO-RETURN to SmartShop Manager!
+            delay(400)
+            packageManager.getLaunchIntentForPackage(packageName)?.let {
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                startActivity(it)
+            }
+        }
+    }
+
+    private suspend fun runOcrScreenshot(mp: Marketplace, query: String, dao: com.smartshop.ranker.memory.SmartShopDao) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val deferred = CompletableDeferred<Bitmap?>()
+        takeScreenshot(Display.DEFAULT_DISPLAY, ocrExecutor, object : TakeScreenshotCallback {
+            override fun onSuccess(result: ScreenshotResult) {
+                val bmp = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                result.hardwareBuffer.close()
+                deferred.complete(bmp)
+            }
+            override fun onFailure(errorCode: Int) { deferred.complete(null) }
+        })
+        val bmp = withTimeoutOrNull(2500) { deferred.await() } ?: return
+        runCatching {
+            val softBmp = bmp.copy(Bitmap.Config.ARGB_8888, false)
+            bmp.recycle()
+            val visionText = recognizer.process(InputImage.fromBitmap(softBmp, 0)).await()
+            softBmp.recycle()
+            val blocks = visionText.textBlocks.flatMap { tb ->
+                tb.lines.map { line ->
+                    val box = line.boundingBox ?: Rect()
+                    TextBlock(line.text, box.left, box.top, box.right, box.bottom)
+                }
+            }
+            val parsed = ProductParser.parseScreenBlocks(blocks, mp, query)
+            for (c in parsed) {
+                dao.insertProduct(ProductEntity(keyword = query, category = c.category, marketplace = c.marketplace.name, title = c.title, currencySymbol = c.currencySymbol, totalPrice = c.totalPrice, landedCostHkd = c.landedCostHkd, rating = c.rating, salesVolume = c.salesVolume, capturedAt = c.capturedAt))
+            }
         }
     }
 
@@ -99,24 +152,19 @@ class SmartShopAccessibilityService : AccessibilityService() {
                     launched = true; break
                 }
             }
-            if (!launched) {
-                packageManager.getLaunchIntentForPackage(installedPkg)?.let { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(it); launched = true }
-            }
         }
         if (!launched) {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) }
         }
     }
 
-    private fun cancelScan() {
-        scanJob?.cancel(); scanJob = null; _isScanning.value = false; _statusText.value = "Stopped"
-    }
+    private fun cancelScan() { scanJob?.cancel(); scanJob = null; _isScanning.value = false; _statusText.value = "Stopped" }
 
     private fun performScrollDown() {
         val dm = resources.displayMetrics
         val x = dm.widthPixels * 0.5f
         val path = Path().apply { moveTo(x, dm.heightPixels * 0.78f); lineTo(x, dm.heightPixels * 0.25f) }
-        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 400)).build(), null, null)
+        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 420)).build(), null, null)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -135,23 +183,22 @@ class SmartShopAccessibilityService : AccessibilityService() {
         val blocks = mutableListOf<TextBlock>()
         collectNodes(root, blocks)
         if (blocks.isEmpty() || ProductParser.isSelfScreenText(blocks.map { it.text })) return
-
-        ProductParser.detectCaptchaOrLogin(blocks.map { it.text })?.let {
-            _statusText.value = "Paused: captcha/login ($it)"; return
-        }
+        ProductParser.detectCaptchaOrLogin(blocks.map { it.text })?.let { _statusText.value = "Paused: captcha/login ($it)"; return }
         val candidates = ProductParser.parseScreenBlocks(blocks, mp, kw)
         if (candidates.isEmpty()) return
         val dao = AppDatabase.getInstance(applicationContext).dao()
         scope.launch {
             for (c in candidates) {
-                dao.insertProduct(ProductEntity(keyword = kw, category = c.category, marketplace = c.marketplace.name, title = c.title, currencySymbol = c.currencySymbol, totalPrice = c.totalPrice, landedCostHkd = c.landedCostHkd, rating = c.rating, salesVolume = c.salesVolume, reviewCount = c.reviewCount, productUrl = c.productUrl, itemId = c.itemId, capturedAt = c.capturedAt))
+                dao.insertProduct(ProductEntity(keyword = kw, category = c.category, marketplace = c.marketplace.name, title = c.title, currencySymbol = c.currencySymbol, totalPrice = c.totalPrice, landedCostHkd = c.landedCostHkd, rating = c.rating, salesVolume = c.salesVolume, capturedAt = c.capturedAt))
             }
         }
     }
 
     private fun collectNodes(node: AccessibilityNodeInfo?, out: MutableList<TextBlock>) {
         if (node == null) return
-        node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { t ->
+        val t = node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        if (t != null) {
             val rect = Rect(); node.getBoundsInScreen(rect)
             out += TextBlock(t, rect.left, rect.top, rect.right, rect.bottom)
         }
@@ -159,5 +206,5 @@ class SmartShopAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {}
-    override fun onDestroy() { cancelScan(); isBound = false; instance = null; super.onDestroy() }
+    override fun onDestroy() { cancelScan(); ocrExecutor.shutdown(); isBound = false; instance = null; super.onDestroy() }
 }

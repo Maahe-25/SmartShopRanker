@@ -22,7 +22,7 @@ static void free_internal() {
         g_ctx = nullptr;
     }
     if (g_model) {
-        llama_model_free(g_model);
+        llama_free_model(g_model);
         g_model = nullptr;
     }
     g_loaded_path.clear();
@@ -51,7 +51,7 @@ Java_com_smartshop_ranker_llm_LlamaBridge_nativeLoadModel(
     mparams.use_mlock = false;
     mparams.n_gpu_layers = 0;
 
-    g_model = llama_model_load_from_file(pathStr.c_str(), mparams);
+    g_model = llama_load_model_from_file(pathStr.c_str(), mparams);
     if (!g_model) {
         LOGE("Failed to load model: %s", pathStr.c_str());
         return JNI_FALSE;
@@ -63,7 +63,7 @@ Java_com_smartshop_ranker_llm_LlamaBridge_nativeLoadModel(
     cparams.n_threads = nThreads;
     cparams.n_threads_batch = nThreads;
 
-    g_ctx = llama_init_from_model(g_model, cparams);
+    g_ctx = llama_new_context_with_model(g_model, cparams);
     if (!g_ctx) {
         LOGE("Failed to create llama context");
         free_internal();
@@ -91,12 +91,11 @@ Java_com_smartshop_ranker_llm_LlamaBridge_nativeGenerate(
     std::string prompt(promptC);
     env->ReleaseStringUTFChars(promptJ, promptC);
 
-    const llama_vocab* vocab = llama_model_get_vocab(g_model);
     std::vector<llama_token> tokens(prompt.size() + 32);
-    int n_tokens = llama_tokenize(vocab, prompt.c_str(), (int)prompt.size(), tokens.data(), (int)tokens.size(), true, true);
+    int n_tokens = llama_tokenize(g_model, prompt.c_str(), (int)prompt.size(), tokens.data(), (int)tokens.size(), true, true);
     if (n_tokens < 0) {
         tokens.resize(-n_tokens);
-        n_tokens = llama_tokenize(vocab, prompt.c_str(), (int)prompt.size(), tokens.data(), (int)tokens.size(), true, true);
+        n_tokens = llama_tokenize(g_model, prompt.c_str(), (int)prompt.size(), tokens.data(), (int)tokens.size(), true, true);
     }
     if (n_tokens <= 0) {
         return env->NewStringUTF("");
@@ -118,8 +117,8 @@ Java_com_smartshop_ranker_llm_LlamaBridge_nativeGenerate(
     char buf[256];
     for (int i = 0; i < maxTokens; ++i) {
         llama_token tok = llama_sampler_sample(smpl, g_ctx, -1);
-        if (llama_vocab_is_eog(vocab, tok)) break;
-        int n = llama_token_to_piece(vocab, tok, buf, sizeof(buf), 0, true);
+        if (llama_token_is_eog(g_model, tok)) break;
+        int n = llama_token_to_piece(g_model, tok, buf, sizeof(buf), 0, true);
         if (n > 0) output.append(buf, n);
         if (output.find("<|im_end|>") != std::string::npos) break;
 

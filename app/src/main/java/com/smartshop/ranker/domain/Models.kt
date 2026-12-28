@@ -23,32 +23,30 @@ data class ProductCandidate(
     val reviewCount: Int? = null,
     val sellerDsr: Double? = null,
     val sellerAgeMonths: Int? = null,
-    val sellerName: String? = null,
     val visualLabel: String? = null,
     val productUrl: String? = null,
     val itemId: String? = null,
-    val specMatchPercent: Double = 100.0,
     val finalScore: Double = 0.0,
-    val isBaitPriceSuspect: Boolean = false,
+    val priceScore: Float = 0f,
+    val salesScore: Float = 0f,
+    val trustScore: Float = 0f,
+    val safetyScore: Float = 0f,
     val scamRiskScore: Int = 0,
     val riskTier: RiskTier = RiskTier.LOW,
     val confidence: ConfidenceLevel = ConfidenceLevel.LOW,
     val signalCount: Int = 0,
     val rejectionReasons: List<String> = emptyList(),
-    val priceHistoryBadge: String? = null,
-    val verdict: String = "",
     val capturedAt: Long = System.currentTimeMillis()
 )
 
 data class IntelligenceConfig(
-    val requireSalesData: Boolean = true,
+    val requireSalesData: Boolean = false,
     val maxHkdBudget: Double? = null
 )
 
 data class IntelligenceReport(
     val candidate: ProductCandidate,
     val legitimacyStatus: String,
-    val darkPatternsFound: List<String>,
     val sellerQuestionsZh: List<String>,
     val plainEnglishVerdict: String,
     val evidenceLines: List<String>
