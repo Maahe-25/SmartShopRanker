@@ -50,8 +50,7 @@ object ProductParser {
 
     internal fun parseSingleCard(lines: List<String>, marketplace: Marketplace, keyword: String): ProductCandidate? {
         if (isSelfScreenText(lines)) return null
-        val joined = lines.joinToString("
-")
+        val joined = lines.joinToString("\n")
         val (currency, price) = parsePrice(joined) ?: return null
         if (price <= 0.0) return null
         val title = lines.asSequence().map { cleanTitle(it) }
