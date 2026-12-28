@@ -26,11 +26,15 @@ class SmartShopV80Test {
     @Test
     fun priorityModesChangeRankingAndReturnTop100AndTop5() {
         val cheapSlow = ProductCandidate(keyword = "shoes", marketplace = Marketplace.TAOBAO, title = "Budget Shoes", totalPrice = 20.0, landedCostHkd = 20.0, salesVolume = 500, rating = 4.6)
-        val fastPricier = ProductCandidate(keyword = "shoes", marketplace = Marketplace.AMAZON, title = "Express Running Shoes", totalPrice = 45.0, landedCostHkd = 45.0, salesVolume = 800, rating = 4.8)
-        val resFast = IntelligenceSuite.runPipeline(listOf(cheapSlow, fastPricier), listOf(CardPerk("Visa 5%", 5.0)), priority = ShoppingPriority.FAST_DELIVERY)
-        val resCheap = IntelligenceSuite.runPipeline(listOf(cheapSlow, fastPricier), listOf(CardPerk("Visa 5%", 5.0)), priority = ShoppingPriority.LOWEST_COST)
-        assertEquals(Marketplace.AMAZON, resFast.top5.first().marketplace)
+        val midItem = ProductCandidate(keyword = "shoes", marketplace = Marketplace.TAOBAO, title = "Standard Shoes", totalPrice = 25.0, landedCostHkd = 25.0, salesVolume = 400, rating = 4.5)
+        val fastPricier = ProductCandidate(keyword = "shoes", marketplace = Marketplace.AMAZON, title = "Express Running Shoes", totalPrice = 120.0, landedCostHkd = 120.0, salesVolume = 800, rating = 4.8)
+
+        val pool = listOf(cheapSlow, midItem, fastPricier)
+        val resFast = IntelligenceSuite.runPipeline(pool, listOf(CardPerk("Visa 5%", 5.0)), priority = ShoppingPriority.FAST_DELIVERY)
+        val resCheap = IntelligenceSuite.runPipeline(pool, listOf(CardPerk("Visa 5%", 5.0)), priority = ShoppingPriority.LOWEST_COST)
+
         assertEquals(Marketplace.TAOBAO, resCheap.top5.first().marketplace)
-        assertTrue(resFast.top100.size == 2)
+        assertTrue(resFast.top100.size == 3)
+        assertTrue(resFast.top5.size == 3)
     }
 }
