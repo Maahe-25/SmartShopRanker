@@ -4,7 +4,8 @@ import com.smartshop.ranker.domain.Marketplace
 
 sealed class RouteAction {
     object ExportCsv : RouteAction()
-    data class OpenSearch(val query: String, val maxHkd: Double?, val marketplace: Marketplace?) : RouteAction()
+    data class BuildBom(val goal: String) : RouteAction()
+    data class OpenSearch(val query: String, val maxHkd: Double?, val explicitMarketplaces: List<Marketplace>?) : RouteAction()
     data class GeneralChat(val raw: String) : RouteAction()
 }
 
@@ -27,6 +28,7 @@ object RuleRouter {
         "టావోబావో" to "taobao",
         "అమెజాన్" to "amazon",
         "ఫ్లిప్‌కార్ట్" to "flipkart",
+        "పిన్‌డుయోడుయో" to "pinduoduo",
         "చూడు" to "",
         "కావాలి" to ""
     )
@@ -46,6 +48,7 @@ object RuleRouter {
         if (lower.isEmpty()) return RouteAction.GeneralChat(text)
         return when {
             lower == "csv" || lower.contains("export csv") -> RouteAction.ExportCsv
+            lower.contains("bom") || lower.contains("project parts") || lower.contains("build me an") -> RouteAction.BuildBom(text)
             lower in conversational || lower.endsWith("?") -> RouteAction.GeneralChat(text)
             else -> {
                 val m = budgetRegex.find(lower)
@@ -57,19 +60,20 @@ object RuleRouter {
                     matchStr.contains("$") && !matchStr.contains("hk") -> rawNum * 7.78
                     else -> rawNum
                 }
-                val mp = when {
-                    lower.contains("taobao") -> Marketplace.TAOBAO
-                    lower.contains("amazon") -> Marketplace.AMAZON
-                    lower.contains("flipkart") -> Marketplace.FLIPKART
-                    else -> null
-                }
+                val explicit = buildList {
+                    if (lower.contains("taobao")) add(Marketplace.TAOBAO)
+                    if (lower.contains("amazon")) add(Marketplace.AMAZON)
+                    if (lower.contains("flipkart")) add(Marketplace.FLIPKART)
+                    if (lower.contains("pinduoduo") || lower.contains("pdd")) add(Marketplace.PINDUODUO)
+                }.takeIf { it.isNotEmpty() }
+
                 val cleaned = text
                     .replace(Regex("(?i)^(find|search|buy|get|show|i want|need)\\s+(me\\s+)?(a\\s+|an\\s+)?"), "")
                     .replace(budgetRegex, "")
-                    .replace(Regex("(?i)\\b(in|on|from|lo)?\\s*(only)?\\s*(taobao|amazon|flipkart|chudu|kavali)\\b"), "")
+                    .replace(Regex("(?i)\\b(in|on|from|lo|and)?\\s*(only)?\\s*(taobao|amazon|flipkart|pinduoduo|pdd|chudu|kavali)\\b"), "")
                     .replace(Regex("\\s+"), " ")
                     .trim { it.isWhitespace() || it == '.' || it == ',' || it == '?' || it == '!' }
-                if (cleaned.length >= 2) RouteAction.OpenSearch(cleaned, maxHkd, mp) else RouteAction.GeneralChat(text)
+                if (cleaned.length >= 2) RouteAction.OpenSearch(cleaned, maxHkd, explicit) else RouteAction.GeneralChat(text)
             }
         }
     }

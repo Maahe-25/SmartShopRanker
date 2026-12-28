@@ -10,13 +10,14 @@
         <package android:name="com.taobao.htao.android" />
         <package android:name="com.amazon.mShop.android.shopping" />
         <package android:name="com.flipkart.android" />
+        <package android:name="com.xunmeng.pinduoduo" />
     </queries>
 
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="SmartShop AI v5.1"
+        android:label="SmartShop AI v5.2"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">

@@ -3,7 +3,8 @@ package com.smartshop.ranker.domain
 enum class Marketplace(val displayName: String, val defaultCurrency: String) {
     TAOBAO("Taobao", "HK$"),
     AMAZON("Amazon", "$"),
-    FLIPKART("Flipkart", "₹")
+    FLIPKART("Flipkart", "₹"),
+    PINDUODUO("Pinduoduo", "¥")
 }
 
 enum class RiskTier { LOW, MED, HIGH, BLOCK }
@@ -30,6 +31,7 @@ data class ProductCandidate(
     val riskTier: RiskTier = RiskTier.LOW,
     val trafficLight: TrafficLight = TrafficLight.GREEN,
     val redFlagReasons: List<String> = emptyList(),
+    val durabilityHint: String = "Standard",
     val capturedAt: Long = System.currentTimeMillis()
 )
 

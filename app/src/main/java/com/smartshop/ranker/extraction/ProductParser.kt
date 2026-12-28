@@ -5,19 +5,20 @@ import com.smartshop.ranker.domain.ProductCandidate
 
 object ProductParser {
     private val priceRegex = Regex("(HK\\$|RMB|[¥￥₹$])\\s*(\\d{1,6}(?:,\\d{3})*(?:\\.\\d{1,2})?)")
-    private val salesCnRegex = Regex("(?:已售|月销|售出)?\\s*(\\d+(?:\\.\\d+)?)\\s*(万|萬|千)?\\+?\\s*(?:人付款|件|笔)")
+    private val salesCnRegex = Regex("(?:已售|月销|拼|售出)?\\s*(\\d+(?:\\.\\d+)?)\\s*(万|萬|千)?\\+?\\s*(?:人付款|件|笔|单)")
     private val salesEnRegex = Regex("(\\d+(?:\\.\\d+)?)\\s*([KkMm])?\\+?\\s*(?:bought|sold|orders)", RegexOption.IGNORE_CASE)
     private val ratingRegex = Regex("(?<!\\d)([34]\\.\\d|5\\.0)\\s*(?:分|星|★|out of 5|/\\s*5)", RegexOption.IGNORE_CASE)
     private val urlRegex = Regex("https?://[^\\s\\u4e00-\\u9fa5]+")
 
-    fun parseSharedText(rawText: String, keyword: String = "Shared"): ProductCandidate? {
+    fun parseSharedText(rawText: String, keyword: String = "Shared", fallbackMarketplace: Marketplace = Marketplace.TAOBAO): ProductCandidate? {
         val cleaned = rawText.trim()
         if (cleaned.isEmpty()) return null
         val mp = when {
-            cleaned.contains("taobao", true) || cleaned.contains("tmall", true) || cleaned.contains("tb.cn", true) -> Marketplace.TAOBAO
+            cleaned.contains("pinduoduo", true) || cleaned.contains("yangkeduo", true) || cleaned.contains("拼多多") -> Marketplace.PINDUODUO
+            cleaned.contains("taobao", true) || cleaned.contains("tmall", true) || cleaned.contains("tb.cn", true) || cleaned.contains("淘宝") -> Marketplace.TAOBAO
             cleaned.contains("flipkart", true) -> Marketplace.FLIPKART
-            cleaned.contains("amazon", true) -> Marketplace.AMAZON
-            else -> Marketplace.TAOBAO
+            cleaned.contains("amazon", true) || cleaned.contains("amzn", true) -> Marketplace.AMAZON
+            else -> fallbackMarketplace
         }
         val m = priceRegex.find(cleaned)
         val currency = m?.groupValues?.getOrNull(1) ?: mp.defaultCurrency

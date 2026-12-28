@@ -5,8 +5,6 @@
 #include <android/log.h>
 
 #define TAG "SmartShopLlama"
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
 #ifdef HAVE_LLAMA_CPP
 #include "llama.h"
