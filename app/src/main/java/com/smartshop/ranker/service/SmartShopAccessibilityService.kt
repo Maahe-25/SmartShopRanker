@@ -140,7 +140,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
                 val perStoreTarget = (targetTotal / marketplaces.size.coerceAtLeast(1)).coerceAtLeast(40)
                 for (mp in marketplaces) {
                     if (!isActive) break
-                    _statusText.value = "Opening ${mp.displayName} for "$query"..."
+                    _statusText.value = "Opening ${mp.displayName} for \"$query\"..."
                     openProductNative(this@SmartShopAccessibilityService, mp, query, null, null)
                     delay(2800)
                     withContext(Dispatchers.Main) { tryFillSearchInput(query) }
