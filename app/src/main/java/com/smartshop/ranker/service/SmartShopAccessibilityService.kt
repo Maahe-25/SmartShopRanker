@@ -82,7 +82,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
 
             for (mp in marketplaces) {
                 if (!isActive) break
-                _statusText.value = "Opening ${mp.displayName} for "$query"..."
+                _statusText.value = "Opening ${mp.displayName} for \"$query\"..."
                 openMarketplace(mp, query)
                 delay(3200)
 
