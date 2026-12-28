@@ -18,7 +18,7 @@ sealed class RouteAction {
 }
 
 object RuleRouter {
-    private val budgetRegex = Regex("(?i)(?:under|below|max|<=|<|lopu|లోపు)\s*(?:hk\$|hkd|rs\.?|inr|₹|usd|\$)?\s*(\d{1,6}(?:\.\d{1,2})?)\s*(?:rupees|rs|inr|₹|hkd|hk\$|dollars|usd)?")
+    private val budgetRegex = Regex("(?i)(?:under|below|max|<=|<|lopu|లోపు)\\s*(?:hk\\$|hkd|rs\\.?|inr|₹|usd|\\$)?\\s*(\\d{1,6}(?:\\.\\d{1,2})?)\\s*(?:rupees|rs|inr|₹|hkd|hk\\$|dollars|usd)?")
     private val conversational = setOf("hi", "hello", "hey", "ok", "okay", "sure", "yes", "avunu", "అవును", "no", "thanks", "cool", "nice", "good")
 
     fun route(input: String): RouteAction {
@@ -50,10 +50,10 @@ object RuleRouter {
                 }.takeIf { it.isNotEmpty() }
 
                 val cleaned = text
-                    .replace(Regex("(?i)^(find|search|scan|buy|get|show|i want|need)\s+(me\s+)?(a\s+|an\s+)?"), "")
+                    .replace(Regex("(?i)^(find|search|scan|buy|get|show|i want|need)\\s+(me\\s+)?(a\\s+|an\\s+)?"), "")
                     .replace(budgetRegex, "")
-                    .replace(Regex("(?i)\b(in|on|from|lo)?\s*(only)?\s*(taobao|amazon|flipkart|chudu|kavali)\b"), "")
-                    .replace(Regex("\s+"), " ")
+                    .replace(Regex("(?i)\\b(in|on|from|lo)?\\s*(only)?\\s*(taobao|amazon|flipkart|chudu|kavali)\\b"), "")
+                    .replace(Regex("\\s+"), " ")
                     .trim()
 
                 if (cleaned.length >= 2) RouteAction.StartScan(cleaned, maxHkd, explicit, m?.value?.trim())
