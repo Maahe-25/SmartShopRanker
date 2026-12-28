@@ -4,8 +4,6 @@
 #include <mutex>
 #include <android/log.h>
 
-#define TAG "SmartShopLlama"
-
 #ifdef HAVE_LLAMA_CPP
 #include "llama.h"
 

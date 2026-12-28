@@ -4,8 +4,8 @@ import android.content.Context
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
-@Entity(tableName = "shared_items")
-data class SharedItemEntity(
+@Entity(tableName = "scanned_items")
+data class ScannedItemEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val keyword: String,
     val marketplace: String,
@@ -16,6 +16,7 @@ data class SharedItemEntity(
     val rating: Double?,
     val salesVolume: Int?,
     val productUrl: String?,
+    val itemId: String?,
     val capturedAt: Long = System.currentTimeMillis()
 )
 
@@ -25,28 +26,21 @@ data class ReceiptVaultEntity(
     val title: String,
     val marketplace: String,
     val paidHkd: Double,
-    val boughtAt: Long = System.currentTimeMillis(),
-    val returnDeadlineDays: Int = 7
-)
-
-@Entity(tableName = "price_alerts")
-data class PriceAlertEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val query: String,
-    val targetHkd: Double,
-    val marketplacesCsv: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val boughtAt: Long = System.currentTimeMillis()
 )
 
 @Dao
 interface SmartShopDao {
-    @Query("SELECT * FROM shared_items ORDER BY capturedAt DESC")
-    fun observeItems(): Flow<List<SharedItemEntity>>
+    @Query("SELECT * FROM scanned_items ORDER BY capturedAt DESC")
+    fun observeItems(): Flow<List<ScannedItemEntity>>
+
+    @Query("SELECT COUNT(*) FROM scanned_items WHERE keyword = :keyword")
+    suspend fun countForKeyword(keyword: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertItem(item: SharedItemEntity)
+    suspend fun insertItem(item: ScannedItemEntity)
 
-    @Query("DELETE FROM shared_items")
+    @Query("DELETE FROM scanned_items")
     suspend fun clearItems()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -54,21 +48,15 @@ interface SmartShopDao {
 
     @Query("SELECT * FROM receipt_vault ORDER BY boughtAt DESC")
     fun observeReceipts(): Flow<List<ReceiptVaultEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun saveAlert(alert: PriceAlertEntity)
-
-    @Query("SELECT * FROM price_alerts ORDER BY createdAt DESC")
-    fun observeAlerts(): Flow<List<PriceAlertEntity>>
 }
 
-@Database(entities = [SharedItemEntity::class, ReceiptVaultEntity::class, PriceAlertEntity::class], version = 2, exportSchema = false)
+@Database(entities = [ScannedItemEntity::class, ReceiptVaultEntity::class], version = 1, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): SmartShopDao
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
         fun getInstance(context: Context): AppDatabase = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "smartshop_v52.db")
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "smartshop_v60.db")
                 .fallbackToDestructiveMigration().build().also { INSTANCE = it }
         }
     }

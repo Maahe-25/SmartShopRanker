@@ -1,10 +1,10 @@
 package com.smartshop.ranker.domain
 
-enum class Marketplace(val displayName: String, val defaultCurrency: String) {
-    TAOBAO("Taobao", "HK$"),
-    AMAZON("Amazon", "$"),
-    FLIPKART("Flipkart", "₹"),
-    PINDUODUO("Pinduoduo", "¥")
+enum class Marketplace(val displayName: String, val defaultCurrency: String, val packageNames: List<String>) {
+    TAOBAO("Taobao", "HK$", listOf("com.taobao.taobao", "com.taobao.htao.android")),
+    AMAZON("Amazon", "$", listOf("com.amazon.mShop.android.shopping")),
+    FLIPKART("Flipkart", "₹", listOf("com.flipkart.android")),
+    PINDUODUO("Pinduoduo", "¥", listOf("com.xunmeng.pinduoduo"))
 }
 
 enum class RiskTier { LOW, MED, HIGH, BLOCK }
@@ -23,6 +23,7 @@ data class ProductCandidate(
     val rating: Double? = null,
     val salesVolume: Int? = null,
     val productUrl: String? = null,
+    val itemId: String? = null,
     val finalScore: Double = 0.0,
     val priceScore: Float = 0f,
     val salesScore: Float = 0f,
@@ -36,5 +37,13 @@ data class ProductCandidate(
 )
 
 data class CardPerk(val name: String, val cashbackPercent: Double)
+
+data class PipelineResult(
+    val totalScanned: Int,
+    val rejectedCount: Int,
+    val top20: List<ProductCandidate>,
+    val top3: List<ProductCandidate>,
+    val medianHkd: Double
+)
 
 data class ChatMessage(val isUser: Boolean, val text: String, val timestamp: Long = System.currentTimeMillis())

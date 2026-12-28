@@ -16,7 +16,7 @@ object ModelManager {
     const val MODEL_URL = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_0.gguf"
     const val MIN_FREE_BYTES = 700L * 1024L * 1024L
 
-    private val _state = MutableStateFlow("Tap Get Brain (350 MB)")
+    private val _state = MutableStateFlow("Rules-only (Tap Get Brain)")
     val state: StateFlow<String> = _state
 
     private val _progress = MutableStateFlow(0f)
