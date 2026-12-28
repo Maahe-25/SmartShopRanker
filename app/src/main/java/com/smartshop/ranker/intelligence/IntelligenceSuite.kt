@@ -156,6 +156,3 @@ object IntelligenceSuite {
         }
     }
 }
-```[cite: 59]
-
-Replace the file contents, commit, and push to **`main`**. That clears the `compileDebugKotlin` error so GitHub Actions can continue through `testDebugUnitTest` and `assembleDebug`.
