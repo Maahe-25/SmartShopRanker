@@ -43,10 +43,10 @@ object RuleRouter {
     fun normalizeToEnglish(input: String): String {
         var out = input.trim()
         for ((te, en) in teluguMap) out = out.replace(te, en, ignoreCase = true)
-        return out.replace(Regex("\s+"), " ").trim()
+        return out.replace(Regex("\\s+"), " ").trim()
     }
 
-    private val budgetRegex = Regex("(?i)(?:under|below|max|<=|<|lopu)\s*(?:hk\$|hkd|rs\.?|inr|₹|usd|\$)?\s*(\d{1,6}(?:\.\d{1,2})?)\s*(?:rupees|rs|inr|₹|hkd|hk\$|dollars|usd)?")
+    private val budgetRegex = Regex("(?i)(?:under|below|max|<=|<|lopu)\\s*(?:hk\\$|hkd|rs\\.?|inr|₹|usd|\\$)?\\s*(\\d{1,6}(?:\\.\\d{1,2})?)\\s*(?:rupees|rs|inr|₹|hkd|hk\\$|dollars|usd)?")
     private val conversational = setOf("hi", "hello", "hey", "ok", "okay", "sure", "yes", "avunu", "no", "thanks", "cool", "nice", "good")
 
     fun route(input: String): RouteAction {
@@ -86,10 +86,10 @@ object RuleRouter {
                 }.takeIf { it.isNotEmpty() }
 
                 val cleaned = text
-                    .replace(Regex("(?i)^(find|search|buy|get|show|i want|need)\s+(me\s+)?(a\s+|an\s+)?"), "")
+                    .replace(Regex("(?i)^(find|search|buy|get|show|i want|need)\\s+(me\\s+)?(a\\s+|an\\s+)?"), "")
                     .replace(budgetRegex, "")
-                    .replace(Regex("(?i)\b(fast delivery|low cost|cheapest|safest|best rated|urgent|express|in|on|from|lo|and|only|taobao|amazon|flipkart|pinduoduo|pdd|chudu|kavali)\b"), "")
-                    .replace(Regex("\s+"), " ")
+                    .replace(Regex("(?i)\\b(fast delivery|low cost|cheapest|safest|best rated|urgent|express|in|on|from|lo|and|only|taobao|amazon|flipkart|pinduoduo|pdd|chudu|kavali)\\b"), "")
+                    .replace(Regex("\\s+"), " ")
                     .trim { it.isWhitespace() || it == '.' || it == ',' || it == '?' || it == '!' }
                 if (cleaned.length >= 2) RouteAction.StartAutonomousScan(cleaned, maxHkd, explicit, detectedPriority) else RouteAction.GeneralChat(text)
             }
