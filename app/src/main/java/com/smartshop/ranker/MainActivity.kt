@@ -73,7 +73,19 @@ class MainActivity : ComponentActivity() {
                 val shared = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
                 val c = ProductParser.parseSharedText(shared) ?: return
                 lifecycleScope.launch {
-                    dao.insertItem(SharedItemEntity(keyword = c.keyword, marketplace = c.marketplace.name, title = c.title, currencySymbol = c.currencySymbol, totalPrice = c.totalPrice, landedCostHkd = c.landedCostHkd, rating = c.rating, salesVolume = c.salesVolume, productUrl = c.productUrl))
+                    dao.insertItem(
+                        SharedItemEntity(
+                            keyword = c.keyword,
+                            marketplace = c.marketplace.name,
+                            title = c.title,
+                            currencySymbol = c.currencySymbol,
+                            totalPrice = c.totalPrice,
+                            landedCostHkd = c.landedCostHkd,
+                            rating = c.rating,
+                            salesVolume = c.salesVolume,
+                            productUrl = c.productUrl
+                        )
+                    )
                 }
                 Toast.makeText(this, "X-Ray imported link!", Toast.LENGTH_SHORT).show()
             }
@@ -93,7 +105,17 @@ private suspend fun importScreenshotUri(context: Context, uri: Uri): Boolean {
         val text = recognizer.process(InputImage.fromFilePath(context, uri)).await().text
         val c = ProductParser.parseSharedText(text, "Screenshot") ?: return false
         AppDatabase.getInstance(context).dao().insertItem(
-            SharedItemEntity(keyword = c.keyword, marketplace = c.marketplace.name, title = c.title, currencySymbol = c.currencySymbol, totalPrice = c.totalPrice, landedCostHkd = c.landedCostHkd, rating = c.rating, salesVolume = c.salesVolume, productUrl = c.productUrl)
+            SharedItemEntity(
+                keyword = c.keyword,
+                marketplace = c.marketplace.name,
+                title = c.title,
+                currencySymbol = c.currencySymbol,
+                totalPrice = c.totalPrice,
+                landedCostHkd = c.landedCostHkd,
+                rating = c.rating,
+                salesVolume = c.salesVolume,
+                productUrl = c.productUrl
+            )
         )
         true
     }.getOrDefault(false)
@@ -152,7 +174,11 @@ private fun openMarketplace(context: Context, mp: Marketplace, query: String): B
     }
 
     runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
     }
     return false
 }
@@ -199,7 +225,19 @@ fun SmartShopManagerV52Screen() {
 
     val ranked = remember(items, activeCardVisa, activeCardAlipay, fastDeliveryOnly, activeMaxHkd) {
         val domain = items.map { e ->
-            ProductCandidate(id = e.id, keyword = e.keyword, marketplace = runCatching { Marketplace.valueOf(e.marketplace) }.getOrDefault(Marketplace.TAOBAO), title = e.title, currencySymbol = e.currencySymbol, totalPrice = e.totalPrice, landedCostHkd = e.landedCostHkd, rating = e.rating, salesVolume = e.salesVolume, productUrl = e.productUrl, capturedAt = e.capturedAt)
+            ProductCandidate(
+                id = e.id,
+                keyword = e.keyword,
+                marketplace = runCatching { Marketplace.valueOf(e.marketplace) }.getOrDefault(Marketplace.TAOBAO),
+                title = e.title,
+                currencySymbol = e.currencySymbol,
+                totalPrice = e.totalPrice,
+                landedCostHkd = e.landedCostHkd,
+                rating = e.rating,
+                salesVolume = e.salesVolume,
+                productUrl = e.productUrl,
+                capturedAt = e.capturedAt
+            )
         }
         IntelligenceSuite.scoreList(domain, activeCards, maxHkdBudget = activeMaxHkd, onlyFastDelivery = fastDeliveryOnly)
     }
@@ -214,7 +252,10 @@ fun SmartShopManagerV52Screen() {
 
     val messages = remember {
         mutableStateListOf(
-            ChatMessage(false, "SmartShop AI v5.2 ready! Pick 1, 2, or 3 stores below (Taobao, Amazon, Flipkart, Pinduoduo), type or speak what you want, or tap Screenshot / Paste Link for an instant Red-Flag X-Ray.")
+            ChatMessage(
+                false,
+                "SmartShop AI v5.2 ready! Pick 1, 2, or 3 stores below (Taobao, Amazon, Flipkart, Pinduoduo), type or speak what you want, or tap Screenshot / Paste Link for an instant Red-Flag X-Ray."
+            )
         )
     }
 
@@ -222,14 +263,20 @@ fun SmartShopManagerV52Screen() {
         if (uri != null) {
             scope.launch {
                 val ok = importScreenshotUri(context, uri)
-                messages += ChatMessage(false, if (ok) "Scanned screenshot and added to your X-Ray podium above!" else "Could not find a price/product in that screenshot.")
+                messages += ChatMessage(
+                    false,
+                    if (ok) "Scanned screenshot and added to your X-Ray podium above!"
+                    else "Could not find a price/product in that screenshot."
+                )
             }
         }
     }
 
     fun sendMessage(raw: String) {
-        val text = raw.trim(); if (text.isEmpty()) return
-        messages += ChatMessage(true, text); input = ""
+        val text = raw.trim()
+        if (text.isEmpty()) return
+        messages += ChatMessage(true, text)
+        input = ""
         when (val action = RuleRouter.route(text)) {
             is RouteAction.OpenSearch -> {
                 activeSearchQuery = action.query
@@ -240,15 +287,13 @@ fun SmartShopManagerV52Screen() {
                 val budgetNote = action.maxHkd?.let { " (budget ≤ HK$${it.toInt()})" } ?: ""
                 messages += ChatMessage(
                     false,
-                    "${if (openedInApp) "Opened ${primary.displayName} app" else "Opened ${primary.displayName} web"} for "${action.query}"$budgetNote (also copied "${action.query}" to your clipboard). Tap any store chip below to jump to your other selected apps, then Share or Screenshot items back for your Top 3!"
+                    "${if (openedInApp) "Opened ${primary.displayName} app" else "Opened ${primary.displayName} web"} for \"${action.query}\"$budgetNote (also copied \"${action.query}\" to your clipboard). Tap any store chip below to jump to your other selected apps, then Share or Screenshot items back for your Top 3!"
                 )
             }
             is RouteAction.BuildBom -> {
                 val parts = IntelligenceSuite.buildProjectBom(action.goal)
-                val formatted = parts.joinToString("
-") { "• ${it.first} — ${it.second}" }
-                messages += ChatMessage(false, "🔧 Electronics Project BOM for "${action.goal}":
-$formatted")
+                val formatted = parts.joinToString("\n") { "• ${it.first} — ${it.second}" }
+                messages += ChatMessage(false, "🔧 Electronics Project BOM for \"${action.goal}\":\n$formatted")
             }
             is RouteAction.ExportCsv -> messages += ChatMessage(false, "CSV ready (${ranked.size} items analyzed).")
             is RouteAction.GeneralChat -> {
@@ -256,7 +301,10 @@ $formatted")
                     isThinking = true
                     val reply = LlamaBridge.chat(context, text, ranked.take(3))
                     isThinking = false
-                    messages += ChatMessage(false, reply ?: "Tap Get Brain (350 MB) above for offline Llama chat, or type a product like "shoes under 50 HKD"!")
+                    messages += ChatMessage(
+                        false,
+                        reply ?: "Tap Get Brain (350 MB) above for offline Llama chat, or type a product like \"shoes under 50 HKD\"!"
+                    )
                 }
             }
         }
@@ -308,27 +356,51 @@ $formatted")
             // Row 3: Quick Interactive Action Bar (Screenshot X-Ray, Paste Link, Price Alert, Clear)
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AssistChip(onClick = { galleryPicker.launch("image/*") }, label = { Text("📷 Screenshot X-Ray", maxLines = 1) })
-                AssistChip(onClick = {
-                    val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.primaryClip?.getItemAt(0)?.text?.toString()
-                    if (!clip.isNullOrBlank()) {
-                        val c = ProductParser.parseSharedText(clip, activeSearchQuery.ifBlank { "Pasted" }, selectedStores.firstOrNull() ?: Marketplace.TAOBAO)
-                        if (c != null) {
-                            scope.launch {
-                                db.dao().insertItem(SharedItemEntity(keyword = c.keyword, marketplace = c.marketplace.name, title = c.title, currencySymbol = c.currencySymbol, totalPrice = c.totalPrice, landedCostHkd = c.landedCostHkd, rating = c.rating, salesVolume = c.salesVolume, productUrl = c.productUrl))
+                AssistChip(
+                    onClick = {
+                        val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.primaryClip?.getItemAt(0)?.text?.toString()
+                        if (!clip.isNullOrBlank()) {
+                            val c = ProductParser.parseSharedText(clip, activeSearchQuery.ifBlank { "Pasted" }, selectedStores.firstOrNull() ?: Marketplace.TAOBAO)
+                            if (c != null) {
+                                scope.launch {
+                                    db.dao().insertItem(
+                                        SharedItemEntity(
+                                            keyword = c.keyword,
+                                            marketplace = c.marketplace.name,
+                                            title = c.title,
+                                            currencySymbol = c.currencySymbol,
+                                            totalPrice = c.totalPrice,
+                                            landedCostHkd = c.landedCostHkd,
+                                            rating = c.rating,
+                                            salesVolume = c.salesVolume,
+                                            productUrl = c.productUrl
+                                        )
+                                    )
+                                }
+                                messages += ChatMessage(false, "Imported copied link/text into X-Ray podium!")
                             }
-                            messages += ChatMessage(false, "Imported copied link/text into X-Ray podium!")
+                        } else {
+                            Toast.makeText(context, "Clipboard is empty", Toast.LENGTH_SHORT).show()
                         }
-                    } else {
-                        Toast.makeText(context, "Clipboard is empty", Toast.LENGTH_SHORT).show()
-                    }
-                }, label = { Text("📋 Paste Link", maxLines = 1) })
+                    },
+                    label = { Text("📋 Paste Link", maxLines = 1) }
+                )
                 if (activeSearchQuery.isNotBlank()) {
-                    AssistChip(onClick = {
-                        scope.launch {
-                            db.dao().saveAlert(PriceAlertEntity(query = activeSearchQuery, targetHkd = activeMaxHkd ?: 100.0, marketplacesCsv = selectedStores.joinToString(",") { it.name }))
-                        }
-                        Toast.makeText(context, "Standing Alert saved for "$activeSearchQuery"!", Toast.LENGTH_SHORT).show()
-                    }, label = { Text("🔔 Watch "${activeSearchQuery.take(12)}"", maxLines = 1) })
+                    AssistChip(
+                        onClick = {
+                            scope.launch {
+                                db.dao().saveAlert(
+                                    PriceAlertEntity(
+                                        query = activeSearchQuery,
+                                        targetHkd = activeMaxHkd ?: 100.0,
+                                        marketplacesCsv = selectedStores.joinToString(",") { it.name }
+                                    )
+                                )
+                            }
+                            Toast.makeText(context, "Standing Alert saved for \"$activeSearchQuery\"!", Toast.LENGTH_SHORT).show()
+                        },
+                        label = { Text("🔔 Watch \"${activeSearchQuery.take(12)}\"", maxLines = 1) }
+                    )
                 }
                 if (items.isNotEmpty()) {
                     TextButton(onClick = { scope.launch { db.dao().clearItems() } }) { Text("Clear", maxLines = 1) }
