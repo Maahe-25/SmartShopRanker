@@ -85,7 +85,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
 
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.coroutines.play-services)
+    implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.mlkit.text.recognition.chinese)
 
     testImplementation(libs.junit)
