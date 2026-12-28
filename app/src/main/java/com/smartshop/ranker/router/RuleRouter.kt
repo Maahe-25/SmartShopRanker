@@ -68,7 +68,7 @@ object RuleRouter {
                     .replace(budgetRegex, "")
                     .replace(Regex("(?i)\\b(in|on|from|lo)?\\s*(only)?\\s*(taobao|amazon|flipkart|chudu|kavali)\\b"), "")
                     .replace(Regex("\\s+"), " ")
-                    .trim()
+                    .trim { it.isWhitespace() || it == '.' || it == ',' || it == '?' || it == '!' }
                 if (cleaned.length >= 2) RouteAction.OpenSearch(cleaned, maxHkd, mp) else RouteAction.GeneralChat(text)
             }
         }

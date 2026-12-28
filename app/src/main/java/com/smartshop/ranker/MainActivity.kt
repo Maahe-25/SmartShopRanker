@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -76,7 +77,7 @@ class MainActivity : ComponentActivity() {
                 Toast.makeText(this, "X-Ray imported link!", Toast.LENGTH_SHORT).show()
             }
             intent.type?.startsWith("image/") == true -> {
-                val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
+                val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
                 lifecycleScope.launch {
                     runCatching {
                         val recognizer = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
@@ -90,6 +91,51 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+private fun openMarketplace(context: Context, mp: Marketplace, query: String): Boolean {
+    val q = Uri.encode(query)
+    val (pkgList, deepLinks, webUrl) = when (mp) {
+        Marketplace.TAOBAO -> Triple(
+            listOf("com.taobao.taobao", "com.taobao.htao.android"),
+            listOf("taobao://s.taobao.com/search?q=$q"),
+            "https://s.taobao.com/search?q=$q"
+        )
+        Marketplace.AMAZON -> Triple(
+            listOf("com.amazon.mShop.android.shopping"),
+            listOf("com.amazon.mobile.shopping.web://www.amazon.com/s?k=$q"),
+            "https://www.amazon.com/s?k=$q"
+        )
+        Marketplace.FLIPKART -> Triple(
+            listOf("com.flipkart.android"),
+            listOf("flipkart://fk.dl/search?q=$q"),
+            "https://www.flipkart.com/search?q=$q"
+        )
+    }
+
+    val installedPkg = pkgList.firstOrNull {
+        context.packageManager.getLaunchIntentForPackage(it) != null
+    }
+
+    if (installedPkg != null) {
+        for (link in deepLinks) {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).apply {
+                setPackage(installedPkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(intent) }.isSuccess) return true
+        }
+        context.packageManager.getLaunchIntentForPackage(installedPkg)?.let { launch ->
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(launch)
+            return true
+        }
+    }
+
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+    }
+    return false
 }
 
 @Composable
@@ -145,7 +191,7 @@ fun SmartShopPlayStoreScreen() {
 
     val messages = remember {
         mutableStateListOf(
-            ChatMessage(false, "SmartShop AI v5.0 (Play-Store Compliant)! Share any product link or screenshot into SmartShop for an instant Red-Flag X-Ray, or speak/type a request below.")
+            ChatMessage(false, "SmartShop AI v5.1 ready! Opens installed Taobao/Amazon/Flipkart apps directly. Share any listing or screenshot back for an instant Red-Flag X-Ray.")
         )
     }
 
@@ -155,14 +201,14 @@ fun SmartShopPlayStoreScreen() {
         when (val action = RuleRouter.route(text)) {
             is RouteAction.OpenSearch -> {
                 val mp = action.marketplace ?: Marketplace.TAOBAO
-                val q = Uri.encode(action.query)
-                val url = when (mp) {
-                    Marketplace.TAOBAO -> "https://s.taobao.com/search?q=$q"
-                    Marketplace.AMAZON -> "https://www.amazon.com/s?k=$q"
-                    Marketplace.FLIPKART -> "https://www.flipkart.com/search?q=$q"
-                }
-                messages += ChatMessage(false, "Opening ${mp.displayName} for "${action.query}". Share any listing or screenshot back to SmartShop for an instant Red-Flag X-Ray!")
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) }
+                val openedInApp = openMarketplace(context, mp, action.query)
+                messages += ChatMessage(
+                    false,
+                    if (openedInApp)
+                        "Opening ${mp.displayName} app for \"${action.query}\". Share any listing or screenshot back for a Red-Flag X-Ray!"
+                    else
+                        "${mp.displayName} app not found — opening web search for \"${action.query}\"."
+                )
             }
             is RouteAction.ExportCsv -> messages += ChatMessage(false, "CSV ready (${ranked.size} items analyzed).")
             is RouteAction.GeneralChat -> {
@@ -187,7 +233,7 @@ fun SmartShopPlayStoreScreen() {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("SmartShop AI v5.0", fontWeight = FontWeight.Bold) },
+                title = { Text("SmartShop AI v5.1", fontWeight = FontWeight.Bold) },
                 actions = {
                     AssistChip(onClick = { blindBuyMode = !blindBuyMode }, label = { Text(if (blindBuyMode) "Blind Buy" else "Top 3") })
                 }
@@ -234,8 +280,12 @@ fun SmartShopPlayStoreScreen() {
                                 ScoreBar("Safety", c.safetyScore, Color(0xFF8B5CF6))
                                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                     TextButton(onClick = {
-                                        val url = c.productUrl ?: "https://s.taobao.com/search?q=${Uri.encode(c.title)}"
-                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) }
+                                        val url = c.productUrl
+                                        if (!url.isNullOrBlank()) {
+                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) }
+                                        } else {
+                                            openMarketplace(context, c.marketplace, c.title)
+                                        }
                                     }) { Text("Open", maxLines = 1, fontWeight = FontWeight.Bold) }
                                     TextButton(onClick = {
                                         scope.launch { db.dao().saveReceipt(ReceiptVaultEntity(title = c.title, marketplace = c.marketplace.name, paidHkd = c.effectiveCostHkd)) }
@@ -280,7 +330,7 @@ fun SmartShopPlayStoreScreen() {
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    placeholder = { Text("jacket under 100, ESP32-S3...") },
+                    placeholder = { Text("shoes under 50 HKD, ESP32-S3...") },
                     modifier = Modifier.weight(1f),
                     singleLine = true
                 )

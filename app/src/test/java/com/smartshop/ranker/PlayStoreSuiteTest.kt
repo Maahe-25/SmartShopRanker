@@ -22,6 +22,15 @@ class PlayStoreSuiteTest {
     }
 
     @Test
+    fun stripsTrailingPunctuationFromQuery() {
+        val action = RuleRouter.route("shoes under 50 HKD.")
+        assertTrue(action is RouteAction.OpenSearch)
+        val s = action as RouteAction.OpenSearch
+        assertEquals("shoes", s.query)
+        assertEquals(50.0, s.maxHkd)
+    }
+
+    @Test
     fun trafficLightXRayAndCardCashbackWork() {
         val legit = ProductCandidate(keyword = "jacket", marketplace = Marketplace.TAOBAO, title = "Waterproof Windbreaker", totalPrice = 100.0, landedCostHkd = 100.0, salesVolume = 500, rating = 4.8)
         val fake = ProductCandidate(keyword = "jacket", marketplace = Marketplace.TAOBAO, title = "高仿 1:1 冲锋衣", totalPrice = 99.0, landedCostHkd = 99.0, salesVolume = 100)
