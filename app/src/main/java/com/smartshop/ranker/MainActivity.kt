@@ -109,7 +109,10 @@ fun SmartShopV42Screen() {
 
     val messages = remember {
         mutableStateListOf(
-            ChatMessage(false, "SmartShop Manager v4.2 ready! Tap the Mic (EN / తె) or type naturally like "jacket under 200 rupees" or "ESP32-S3". I scan, auto-return, and rank your Top 3 visually.")
+            ChatMessage(
+                false,
+                "SmartShop Manager v4.2 ready! Tap the Mic (EN / తె) or type naturally like \"jacket under 200 rupees\" or \"ESP32-S3\". I scan, auto-return, and rank your Top 3 visually."
+            )
         )
     }
 
@@ -149,7 +152,7 @@ fun SmartShopV42Screen() {
         scope.launch { db.dao().clearProducts() }
         SmartShopAccessibilityService.startScan(action.query, targets, perMp = 40)
         val bText = action.maxHkd?.let { " (≤ HK$${it.toInt()})" } ?: ""
-        messages += ChatMessage(false, "Scanning ${targets.joinToString(" → ") { it.displayName }} for "${action.query}"$bText. I'll return automatically with your Top 3!")
+        messages += ChatMessage(false, "Scanning ${targets.joinToString(" → ") { it.displayName }} for \"${action.query}\"$bText. I'll return automatically with your Top 3!")
     }
 
     fun sendMessage(raw: String) {
@@ -172,7 +175,7 @@ fun SmartShopV42Screen() {
                     isThinking = true
                     val reply = LlamaBridge.chat(context, text, activeQuery, top3, pinnedProduct)
                     isThinking = false
-                    messages += ChatMessage(false, reply ?: "Tap Get Brain (350 MB) above to enable offline Llama chat, or type a product name like "jacket under 200 rupees".")
+                    messages += ChatMessage(false, reply ?: "Tap Get Brain (350 MB) above to enable offline Llama chat, or type a product name like \"jacket under 200 rupees\".")
                 }
             }
         }
@@ -222,7 +225,7 @@ fun SmartShopV42Screen() {
                 Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1))) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text("Confirm Voice Search", fontWeight = FontWeight.Bold)
-                        Text("Search for "${confirm.query}"${confirm.maxHkd?.let { " under HK$${it.toInt()}" } ?: ""}?", style = MaterialTheme.typography.bodySmall)
+                        Text("Search for \"${confirm.query}\"${confirm.maxHkd?.let { " under HK$${it.toInt()}" } ?: ""}?", style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { pendingVoiceConfirm = null; startScanAction(confirm) }) { Text("Yes, Search") }
                             TextButton(onClick = { input = confirm.query; pendingVoiceConfirm = null }) { Text("Edit") }
@@ -252,7 +255,7 @@ fun SmartShopV42Screen() {
                                 ScoreBar("Trust", c.trustScore, Color(0xFFF59E0B))
                                 ScoreBar("Safety", c.safetyScore, Color(0xFF8B5CF6))
                                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    TextButton(onClick = { pinnedProduct = c.title; messages += ChatMessage(false, "Discussing #${index + 1}: "${c.title.take(32)}". Ask me anything about it!") }) { Text("Discuss", maxLines = 1) }
+                                    TextButton(onClick = { pinnedProduct = c.title; messages += ChatMessage(false, "Discussing #${index + 1}: \"${c.title.take(32)}\". Ask me anything about it!") }) { Text("Discuss", maxLines = 1) }
                                     TextButton(onClick = {
                                         scope.launch { db.dao().markOwned(OwnedGearEntity(title = c.title, marketplace = c.marketplace.name, paidHkd = c.landedCostHkd)) }
                                         Toast.makeText(context, "Saved to Owned Gear!", Toast.LENGTH_SHORT).show()
