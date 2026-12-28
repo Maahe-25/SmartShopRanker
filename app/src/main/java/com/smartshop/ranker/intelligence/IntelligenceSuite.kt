@@ -8,12 +8,21 @@ object IntelligenceSuite {
         rawPool: List<ProductCandidate>,
         activeCards: List<CardPerk>,
         maxHkdBudget: Double? = null,
-        onlyFastDelivery: Boolean = false
+        priority: ShoppingPriority = ShoppingPriority.BALANCED
     ): PipelineResult {
-        if (rawPool.isEmpty()) return PipelineResult(0, 0, emptyList(), emptyList(), 0.0)
+        if (rawPool.isEmpty()) return PipelineResult(0, 0, emptyList(), emptyList(), 0.0, priority)
         val prices = rawPool.map { it.landedCostHkd.takeIf { p -> p > 0 } ?: it.totalPrice }.sorted()
         val medianHkd = prices[prices.size / 2]
         val bestCashback = activeCards.maxOfOrNull { it.cashbackPercent } ?: 0.0
+
+        // Dynamic 7-factor weights summing to 100
+        val (wPrice, wSales, wTrust, wSafety, wValue, wReturn, wSpeed) = when (priority) {
+            ShoppingPriority.BALANCED -> listOf(22f, 20f, 12f, 18f, 10f, 9f, 9f)
+            ShoppingPriority.LOWEST_COST -> listOf(42f, 12f, 8f, 12f, 16f, 5f, 5f)
+            ShoppingPriority.FAST_DELIVERY -> listOf(14f, 12f, 10f, 14f, 8f, 8f, 34f)
+            ShoppingPriority.MAX_SAFETY -> listOf(10f, 14f, 16f, 32f, 6f, 18f, 4f)
+            ShoppingPriority.BEST_RATED -> listOf(10f, 30f, 28f, 12f, 8f, 7f, 5f)
+        }
 
         var rejected = 0
         val valid = rawPool.mapNotNull { c ->
@@ -40,18 +49,23 @@ object IntelligenceSuite {
             val salesScore = c.salesVolume?.let { (log10(it + 1.0) / 4.0).coerceIn(0.15, 1.0).toFloat() } ?: 0.30f
             val trustScore = c.rating?.let { (it / 5.0).coerceIn(0.2, 1.0).toFloat() } ?: 0.68f
             val safetyScore = ((100 - risk) / 100.0).coerceIn(0.0, 1.0).toFloat()
-            val valueScore = ((salesScore * 0.65f) + (priceScore * 0.35f)).coerceIn(0.15f, 1.0f)
+            val valueScore = ((salesScore * 0.60f) + (priceScore * 0.40f)).coerceIn(0.15f, 1.0f)
             val returnSafetyScore = if (hits.any { it.contains("No returns", true) }) 0.25f else 0.92f
             val shippingSpeedScore = when {
                 c.marketplace == Marketplace.AMAZON || c.marketplace == Marketplace.FLIPKART -> 0.95f
-                c.title.contains("香港") || c.title.contains("HK", true) || c.title.contains("包邮") -> 0.82f
-                else -> 0.60f
+                c.title.contains("香港") || c.title.contains("HK", true) || c.title.contains("包邮") -> 0.85f
+                else -> 0.58f
             }
 
-            val speedBonus = if (onlyFastDelivery && shippingSpeedScore >= 0.82f) 6.0 else 0.0
-            val weighted = (priceScore * 22f) + (salesScore * 22f) + (trustScore * 12f) +
-                (safetyScore * 18f) + (valueScore * 10f) + (returnSafetyScore * 8f) + (shippingSpeedScore * 8f)
-            val finalScore = (weighted.toDouble() + speedBonus).coerceIn(0.0, 100.0)
+            val finalScore = (
+                (priceScore * wPrice) +
+                (salesScore * wSales) +
+                (trustScore * wTrust) +
+                (safetyScore * wSafety) +
+                (valueScore * wValue) +
+                (returnSafetyScore * wReturn) +
+                (shippingSpeedScore * wSpeed)
+            ).toDouble().coerceIn(0.0, 100.0)
 
             val durability = when {
                 c.title.contains("warranty", true) || c.title.contains("保修") || c.title.contains("heavyweight", true) || c.title.contains("300g", true) -> "Heavy-Duty"
@@ -78,7 +92,7 @@ object IntelligenceSuite {
 
         val top100 = valid.take(100)
         val top5 = top100.take(5)
-        return PipelineResult(rawPool.size, rejected, top100, top5, medianHkd)
+        return PipelineResult(rawPool.size, rejected, top100, top5, medianHkd, priority)
     }
 
     fun askSellerZh(title: String, priceText: String): String =

@@ -14,6 +14,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -74,10 +75,11 @@ private val TextMuted = Color(0xFF94A3B8)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         handleIncomingShare(intent)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = BgDark, surface = CardDark, primary = AccentEmerald)) {
-                SmartShopV70App()
+                SmartShopV80App()
             }
         }
     }
@@ -128,7 +130,7 @@ private fun ScoreBar(label: String, value: Float, color: Color) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SmartShopV70App() {
+fun SmartShopV80App() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -144,6 +146,7 @@ fun SmartShopV70App() {
     val modelProgress by ModelManager.progress.collectAsState()
 
     var currentFolder by remember { mutableStateOf(AppFolder.HOME) }
+    var selectedPriority by remember { mutableStateOf(ShoppingPriority.BALANCED) }
     var input by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
     var activeMaxHkd by remember { mutableStateOf<Double?>(null) }
@@ -151,7 +154,6 @@ fun SmartShopV70App() {
     var useTeluguVoice by remember { mutableStateOf(false) }
     var activeCardVisa by remember { mutableStateOf(true) }
     var activeCardAlipay by remember { mutableStateOf(false) }
-    var fastDeliveryOnly by remember { mutableStateOf(false) }
     var isThinking by remember { mutableStateOf(false) }
     val selectedStores = remember { mutableStateListOf(Marketplace.TAOBAO) }
     val compareIds = remember { mutableStateListOf<Long>() }
@@ -161,7 +163,7 @@ fun SmartShopV70App() {
         if (activeCardAlipay) add(CardPerk("AlipayHK 3%", 3.0))
     }
 
-    val pipeline = remember(rawItems, activeCardVisa, activeCardAlipay, activeMaxHkd, fastDeliveryOnly) {
+    val pipeline = remember(rawItems, activeCardVisa, activeCardAlipay, activeMaxHkd, selectedPriority) {
         val domain = rawItems.map { e ->
             ProductCandidate(
                 id = e.id,
@@ -178,7 +180,7 @@ fun SmartShopV70App() {
                 capturedAt = e.capturedAt
             )
         }
-        IntelligenceSuite.runPipeline(domain, activeCards, maxHkdBudget = activeMaxHkd, onlyFastDelivery = fastDeliveryOnly)
+        IntelligenceSuite.runPipeline(domain, activeCards, maxHkdBudget = activeMaxHkd, priority = selectedPriority)
     }
 
     val tts = remember {
@@ -189,20 +191,20 @@ fun SmartShopV70App() {
 
     val messages = remember {
         mutableStateListOf(
-            ChatMessage(false, "SmartShop AI v7.0 ready. Tap ☰ on the top-left to open your folders (Top 100 Pool, Compare, BOM, Vault, Alerts, Settings). Ask for any item like \"shoes under 40 HKD\" — I will scan, score across 7 factors, and feed the Top 100 to your Brain for your Top 5!")
+            ChatMessage(false, "SmartShop AI v8.0 ready. Pick a priority mode (Balanced / Low $ / Fast / Safe / Top ★) or say e.g. \"shoes under 40 HKD fast delivery\". I'll scan 100+ items, auto-return here, and have your Brain pick the Top 5!")
         )
     }
 
     LaunchedEffect(scanDoneCount) {
         if (scanDoneCount > 0 && pipeline.top100.isNotEmpty()) {
-            messages += ChatMessage(false, "Scored ${pipeline.totalScanned} items → sending Top ${pipeline.top100.size} (7-factor scores) to Qwen2.5 Brain for your Top 5...")
+            messages += ChatMessage(false, "Back from scan! Scored ${pipeline.totalScanned} items (${selectedPriority.label}) → sending Top ${pipeline.top100.size} to Qwen2.5 Brain for your Top 5...")
             isThinking = true
-            val verdict = LlamaBridge.rankTop100ToTop5(context, activeQuery, pipeline.top100)
+            val verdict = LlamaBridge.rankTop100ToTop5(context, activeQuery, selectedPriority, pipeline.top100)
             isThinking = false
             messages += ChatMessage(
                 false,
-                if (verdict != null) "🧠 Brain Top-5 Picks:\n$verdict"
-                else "Top 5 podium is ready above! (Download Brain in ☰ Settings for AI reasoning commentary.)"
+                if (verdict != null) "🧠 Brain Top-5 Picks (${selectedPriority.label}):\n$verdict"
+                else "Top 5 podium ready above! (Download Brain in ☰ Settings for AI reasoning.)"
             )
         }
     }
@@ -224,14 +226,15 @@ fun SmartShopV70App() {
             is RouteAction.StartAutonomousScan -> {
                 activeQuery = action.query
                 activeMaxHkd = action.maxHkd
+                action.detectedPriority?.let { selectedPriority = it }
                 val targets = action.explicitMarketplaces ?: selectedStores.toList().ifEmpty { listOf(Marketplace.TAOBAO) }
                 if (!SmartShopAccessibilityService.isBound) {
-                    messages += ChatMessage(false, "Tap ● OFF at the top right to arm the Co-Pilot Accessibility Service first.")
+                    messages += ChatMessage(false, "Tap ● OFF at the top right to arm Co-Pilot in Accessibility Settings first.")
                     return
                 }
                 scope.launch { db.dao().clearItems() }
-                SmartShopAccessibilityService.startAutonomousScan(action.query, targets, targetTotal = 120)
-                messages += ChatMessage(false, "Hunting across ${targets.joinToString(" + ") { it.displayName }} for \"${action.query}\"...")
+                SmartShopAccessibilityService.startAutonomousScan(action.query, targets, targetTotal = 110)
+                messages += ChatMessage(false, "Hunting 100+ items across ${targets.joinToString(" + ") { it.displayName }} for \"${action.query}\" (${selectedPriority.label}). Will auto-return when finished...")
             }
             is RouteAction.GeneralChat -> {
                 scope.launch {
@@ -273,8 +276,8 @@ fun SmartShopV70App() {
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = CardDark, modifier = Modifier.width(270.dp)) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("SmartShop AI v7.0", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+                Column(modifier = Modifier.statusBarsPadding().padding(16.dp)) {
+                    Text("SmartShop AI v8.0", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
                     Text("Top 100 → Brain Top 5", color = AccentEmerald, fontSize = 12.sp)
                     Spacer(Modifier.height(14.dp))
                     AppFolder.entries.forEach { folder ->
@@ -302,7 +305,11 @@ fun SmartShopV70App() {
             containerColor = BgDark,
             topBar = {
                 Row(
-                    modifier = Modifier.fillMaxWidth().background(CardDark).padding(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(CardDark)
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { scope.launch { drawerState.open() } }) {
@@ -310,7 +317,7 @@ fun SmartShopV70App() {
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(currentFolder.title, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                        Text("7-Factor • Top 100 → Brain Top 5", color = AccentEmerald, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                        Text("${selectedPriority.label} • Top 100 → Brain Top 5", color = AccentEmerald, fontSize = 10.sp, maxLines = 1, softWrap = false)
                     }
                     val armed = SmartShopAccessibilityService.isBound
                     Surface(
@@ -347,11 +354,17 @@ fun SmartShopV70App() {
                 }
             }
         ) { padding ->
-            Box(modifier = Modifier.fillMaxSize().padding(padding).padding(12.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
                 when (currentFolder) {
                     AppFolder.HOME -> {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            // Store selector chips
+                            // Row 1: Marketplaces
                             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Marketplace.entries.forEach { mp ->
                                     val active = mp in selectedStores
@@ -369,17 +382,34 @@ fun SmartShopV70App() {
                                 }
                             }
 
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(6.dp))
 
-                            // Compact Pipeline Banner
+                            // Row 2: Dynamic Priority Modes
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ShoppingPriority.entries.forEach { p ->
+                                    val active = selectedPriority == p
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (active) Color(0xFF065F46) else CardDark,
+                                        border = BorderStroke(1.dp, if (active) AccentEmerald else Color(0xFF334155)),
+                                        modifier = Modifier.clickable { selectedPriority = p }
+                                    ) {
+                                        Text(p.shortTag, color = if (active) Color.White else TextMuted, fontSize = 11.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(6.dp))
+
+                            // Pipeline Banner
                             Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
                                 Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = if (isScanning) "⚡ $statusText" else "${pipeline.totalScanned} scanned • Top ${pipeline.top100.size} scored • Top ${pipeline.top5.size}",
+                                            text = if (isScanning) "⚡ $statusText" else "${pipeline.totalScanned} scanned • Top ${pipeline.top100.size} • Top ${pipeline.top5.size}",
                                             color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
                                         )
-                                        Text("$modelState${if (isThinking) " • Brain ranking Top 100…" else ""}", color = TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("$modelState${if (isThinking) " • Brain analyzing…" else ""}", color = TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     if (isScanning) {
                                         TextButton(onClick = { SmartShopAccessibilityService.stopScan() }) { Text("Stop", color = Color(0xFFF87171), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
@@ -475,7 +505,7 @@ fun SmartShopV70App() {
                                 ) { Box(contentAlignment = Alignment.Center) { Text("🎤", fontSize = 17.sp) } }
                                 OutlinedTextField(
                                     value = input, onValueChange = { input = it },
-                                    placeholder = { Text("shoes under 40 HKD, phone kavali...", color = TextMuted, fontSize = 13.sp) },
+                                    placeholder = { Text("shoes under 40 HKD fast...", color = TextMuted, fontSize = 13.sp) },
                                     modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(14.dp),
                                     colors = OutlinedTextFieldDefaults.colors(focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary, focusedBorderColor = AccentEmerald, unfocusedBorderColor = Color(0xFF334155))
                                 )
@@ -601,7 +631,6 @@ fun SmartShopV70App() {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilterChip(selected = activeCardVisa, onClick = { activeCardVisa = !activeCardVisa }, label = { Text("Visa 5%") })
                                 FilterChip(selected = activeCardAlipay, onClick = { activeCardAlipay = !activeCardAlipay }, label = { Text("AlipayHK 3%") })
-                                FilterChip(selected = fastDeliveryOnly, onClick = { fastDeliveryOnly = !fastDeliveryOnly }, label = { Text("Fast Ship") })
                             }
                             FilterChip(selected = useTeluguVoice, onClick = { useTeluguVoice = !useTeluguVoice }, label = { Text(if (useTeluguVoice) "Voice: Telugu (తె)" else "Voice: English (EN)") })
                         }

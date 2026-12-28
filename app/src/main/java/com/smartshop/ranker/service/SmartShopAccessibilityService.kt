@@ -52,7 +52,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
         private val _scanCompleteCounter = MutableStateFlow(0)
         val scanCompleteCounter: StateFlow<Int> = _scanCompleteCounter
 
-        fun startAutonomousScan(query: String, marketplaces: List<Marketplace>, targetTotal: Int = 120) {
+        fun startAutonomousScan(query: String, marketplaces: List<Marketplace>, targetTotal: Int = 110) {
             instance?.runAutonomousScan(query, marketplaces, targetTotal)
         }
 
@@ -130,44 +130,48 @@ class SmartShopAccessibilityService : AccessibilityService() {
 
         scanJob = scope.launch {
             val dao = AppDatabase.getInstance(applicationContext).dao()
-            val perStoreTarget = (targetTotal / marketplaces.size.coerceAtLeast(1)).coerceAtLeast(35)
-
-            for (mp in marketplaces) {
-                if (!isActive) break
-                _statusText.value = "Opening ${mp.displayName} for \"$query\"..."
-                openProductNative(this@SmartShopAccessibilityService, mp, query, null, null)
-                delay(3000)
-                withContext(Dispatchers.Main) { tryFillSearchInput(query) }
-                delay(1600)
-
-                var scrolls = 0
-                val maxScrolls = 18
-                var storeCount = 0
-                while (isActive && scrolls < maxScrolls && storeCount < perStoreTarget) {
-                    val totalNow = dao.countForKeyword(query)
-                    _scannedCount.value = totalNow
-                    _statusText.value = "Scanning ${mp.displayName}: $totalNow / $targetTotal (pass ${scrolls + 1}/$maxScrolls)"
-
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        runOcrScreenshot(mp, query, dao)
-                    }
-
-                    withContext(Dispatchers.Main) { performScrollDown() }
-                    scrolls++
-                    storeCount = dao.countForKeyword(query)
+            try {
+                val perStoreTarget = (targetTotal / marketplaces.size.coerceAtLeast(1)).coerceAtLeast(35)
+                for (mp in marketplaces) {
+                    if (!isActive) break
+                    _statusText.value = "Opening ${mp.displayName} for \"$query\"..."
+                    openProductNative(this@SmartShopAccessibilityService, mp, query, null, null)
+                    delay(2800)
+                    withContext(Dispatchers.Main) { tryFillSearchInput(query) }
                     delay(1400)
+
+                    var scrolls = 0
+                    val maxScrolls = 22
+                    var storeCount = 0
+                    while (isActive && scrolls < maxScrolls && storeCount < perStoreTarget) {
+                        val totalNow = dao.countForKeyword(query)
+                        _scannedCount.value = totalNow
+                        _statusText.value = "Scanning ${mp.displayName}: $totalNow / $targetTotal (pass ${scrolls + 1}/$maxScrolls)"
+
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            runOcrScreenshot(mp, query, dao)
+                        }
+
+                        withContext(Dispatchers.Main) { performScrollDown() }
+                        scrolls++
+                        storeCount = dao.countForKeyword(query)
+                        delay(1250)
+                    }
                 }
-            }
-
-            _scannedCount.value = dao.countForKeyword(query)
-            _isScanning.value = false
-            _statusText.value = "Collected ${_scannedCount.value} items → Ranking Top 100..."
-            _scanCompleteCounter.value += 1
-
-            delay(350)
-            packageManager.getLaunchIntentForPackage(packageName)?.let {
-                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                startActivity(it)
+            } finally {
+                _scannedCount.value = dao.countForKeyword(query)
+                _isScanning.value = false
+                _statusText.value = "Collected ${_scannedCount.value} items → Returning to SmartShop..."
+                _scanCompleteCounter.value += 1
+                // Always return user back to SmartShop automatically!
+                withContext(NonCancellable) {
+                    delay(300)
+                    val returnIntent = packageManager.getLaunchIntentForPackage(packageName)
+                    if (returnIntent != null) {
+                        returnIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        runCatching { startActivity(returnIntent) }
+                    }
+                }
             }
         }
     }
@@ -244,7 +248,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
             moveTo(x, dm.heightPixels * 0.80f)
             lineTo(x, dm.heightPixels * 0.22f)
         }
-        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 360)).build(), null, null)
+        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 340)).build(), null, null)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

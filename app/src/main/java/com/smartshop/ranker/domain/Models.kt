@@ -7,6 +7,14 @@ enum class Marketplace(val displayName: String, val defaultCurrency: String, val
     PINDUODUO("Pinduoduo", "¥", listOf("com.xunmeng.pinduoduo"))
 }
 
+enum class ShoppingPriority(val label: String, val shortTag: String) {
+    BALANCED("Balanced", "Balanced"),
+    LOWEST_COST("Lowest Cost", "Low $"),
+    FAST_DELIVERY("Fast Delivery", "Fast"),
+    MAX_SAFETY("Max Safety", "Safe"),
+    BEST_RATED("Best Rated", "Top ★")
+}
+
 enum class RiskTier { LOW, MED, HIGH, BLOCK }
 enum class TrafficLight { GREEN, YELLOW, RED }
 
@@ -56,7 +64,8 @@ data class PipelineResult(
     val rejectedCount: Int,
     val top100: List<ProductCandidate>,
     val top5: List<ProductCandidate>,
-    val medianHkd: Double
+    val medianHkd: Double,
+    val priorityUsed: ShoppingPriority = ShoppingPriority.BALANCED
 )
 
 data class ChatMessage(val isUser: Boolean, val text: String, val timestamp: Long = System.currentTimeMillis())

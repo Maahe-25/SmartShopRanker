@@ -2,6 +2,7 @@ package com.smartshop.ranker.llm
 
 import android.content.Context
 import com.smartshop.ranker.domain.ProductCandidate
+import com.smartshop.ranker.domain.ShoppingPriority
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -16,15 +17,20 @@ object LlamaBridge {
     private external fun nativeGenerate(prompt: String, maxTokens: Int): String
     private external fun nativeFree()
 
-    suspend fun rankTop100ToTop5(context: Context, query: String, top100: List<ProductCandidate>): String? = withContext(Dispatchers.IO) {
+    suspend fun rankTop100ToTop5(
+        context: Context,
+        query: String,
+        priority: ShoppingPriority,
+        top100: List<ProductCandidate>
+    ): String? = withContext(Dispatchers.IO) {
         if (!nativeAvailable || !ModelManager.isModelReady(context) || top100.isEmpty()) return@withContext null
         if (!nativeLoadModel(ModelManager.modelFile(context).absolutePath, 4096, 4)) return@withContext null
 
         val listText = top100.take(100).mapIndexed { i, c ->
-            "${i + 1}|${c.marketplace.displayName.take(2)}|${c.title.take(22)}|${c.effectiveCostHkd.toInt()}HKD|${c.salesVolume ?: 0}s|${c.finalScore.toInt()}pt"
+            "${i + 1}|${c.marketplace.displayName.take(2)}|${c.title.take(20)}|${c.effectiveCostHkd.toInt()}HKD|${c.salesVolume ?: 0}s|${c.finalScore.toInt()}pt"
         }.joinToString("\n")
 
-        val prompt = "<|im_start|>system\nYou are SmartShop AI, a senior shopping manager. From these Top 100 scored items for '$query', pick the 5 best overall buys and explain briefly why each wins on value, sales proof, return safety, and speed.<|im_end|>\n<|im_start|>user\n$listText<|im_end|>\n<|im_start|>assistant\n"
+        val prompt = "<|im_start|>system\nYou are SmartShop AI, an elite shopping manager. User priority: ${priority.label}. From these Top 100 scored items for '$query', pick the 5 best overall buys and explain briefly why each wins on value, sales proof, return safety, and speed.<|im_end|>\n<|im_start|>user\n$listText<|im_end|>\n<|im_start|>assistant\n"
         val reply = runCatching { nativeGenerate(prompt, 320) }.getOrNull()?.trim()
         nativeFree()
         reply?.takeIf { it.isNotEmpty() }
