@@ -4,7 +4,7 @@ import com.smartshop.ranker.domain.*
 import kotlin.math.log10
 
 object IntelligenceSuite {
-    private val packRegex = Regex("(?i)(\d{1,2})\s*(?:pcs|pc|pack|pairs|件|双|个|装)")
+    private val packRegex = Regex("(?i)(\\d{1,2})\\s*(?:pcs|pc|pack|pairs|件|双|个|装)")
 
     fun detectPackCount(title: String): Int {
         if (title.contains("buy one, get one", true) || title.contains("buy 1 get 1", true) || title.contains("买一送一")) return 2
@@ -17,34 +17,38 @@ object IntelligenceSuite {
         activeCards: List<CardPerk>,
         maxHkdBudget: Double? = null,
         priority: ShoppingPriority = ShoppingPriority.BALANCED,
-        shippingBufferHkd: Double = 0.0
+        riskTolerance: Float = 0.5f, // 0f = strict safety, 1f = aggressive lowest price
+        shippingBufferHkd: Double = 0.0,
+        dutyPercent: Double = 0.0
     ): PipelineResult {
-        if (rawPool.isEmpty()) return PipelineResult(0, 0, emptyList(), emptyList(), 0.0, priority)
+        if (rawPool.isEmpty()) return PipelineResult(0, 0, emptyList(), emptyList(), 0.0, priority, "No items scanned yet.")
         val prices = rawPool.map { it.landedCostHkd.takeIf { p -> p > 0 } ?: it.totalPrice }.sorted()
         val medianHkd = prices[prices.size / 2]
 
-        // Best net card adjustment = cashback - fx fee
         val bestNetDiscountPct = activeCards.maxOfOrNull { it.cashbackPercent - it.fxFeePercent } ?: 0.0
 
-        val weights = when (priority) {
-            ShoppingPriority.BALANCED -> listOf(22f, 20f, 12f, 18f, 10f, 9f, 9f)
-            ShoppingPriority.LOWEST_COST -> listOf(42f, 12f, 8f, 12f, 16f, 5f, 5f)
-            ShoppingPriority.FAST_DELIVERY -> listOf(14f, 12f, 10f, 14f, 8f, 8f, 34f)
-            ShoppingPriority.MAX_SAFETY -> listOf(10f, 14f, 16f, 32f, 6f, 18f, 4f)
-            ShoppingPriority.BEST_RATED -> listOf(10f, 30f, 28f, 12f, 8f, 7f, 5f)
+        val baseWeights = when (priority) {
+            ShoppingPriority.BALANCED -> floatArrayOf(22f, 20f, 12f, 18f, 10f, 9f, 9f)
+            ShoppingPriority.LOWEST_COST -> floatArrayOf(42f, 12f, 8f, 12f, 16f, 5f, 5f)
+            ShoppingPriority.FAST_DELIVERY -> floatArrayOf(14f, 12f, 10f, 14f, 8f, 8f, 34f)
+            ShoppingPriority.MAX_SAFETY -> floatArrayOf(10f, 14f, 16f, 32f, 6f, 18f, 4f)
+            ShoppingPriority.BEST_RATED -> floatArrayOf(10f, 30f, 28f, 12f, 8f, 7f, 5f)
         }
-        val wPrice = weights[0]
-        val wSales = weights[1]
-        val wTrust = weights[2]
-        val wSafety = weights[3]
-        val wValue = weights[4]
-        val wReturn = weights[5]
-        val wSpeed = weights[6]
+        // Apply Risk Tolerance Slider shift
+        val safetyShift = (0.5f - riskTolerance) * 16f
+        val wPrice = (baseWeights[0] - safetyShift).coerceAtLeast(5f)
+        val wSales = baseWeights[1]
+        val wTrust = baseWeights[2]
+        val wSafety = (baseWeights[3] + safetyShift).coerceAtLeast(5f)
+        val wValue = baseWeights[4]
+        val wReturn = baseWeights[5]
+        val wSpeed = baseWeights[6]
 
         var rejected = 0
         val valid = rawPool.mapNotNull { c ->
-            val p = (c.landedCostHkd.takeIf { it > 0 } ?: c.totalPrice) + shippingBufferHkd
-            val effective = (p * (1.0 - bestNetDiscountPct / 100.0)).coerceAtLeast(0.5)
+            val basePrice = (c.landedCostHkd.takeIf { it > 0 } ?: c.totalPrice) + shippingBufferHkd
+            val taxed = basePrice * (1.0 + dutyPercent / 100.0)
+            val effective = (taxed * (1.0 - bestNetDiscountPct / 100.0)).coerceAtLeast(0.5)
             val packCount = detectPackCount(c.title)
             val unitPrice = effective / packCount
 
@@ -53,8 +57,8 @@ object IntelligenceSuite {
                 return@mapNotNull null
             }
 
-            val (tier, risk, hits) = ScamRules.evaluate(c.title, p, medianHkd, c.salesVolume, c.rating)
-            if (tier == RiskTier.BLOCK) {
+            val (tier, risk, hits) = ScamRules.evaluate(c.title, basePrice, medianHkd, c.salesVolume, c.rating)
+            if (tier == RiskTier.BLOCK || (riskTolerance < 0.25f && tier == RiskTier.HIGH)) {
                 rejected++
                 return@mapNotNull null
             }
@@ -77,6 +81,21 @@ object IntelligenceSuite {
                 else -> 0.58f
             }
 
+            // Forensic Seller Score (dropship/fake-volume heuristic)
+            val forensicScore = when {
+                hits.isNotEmpty() -> 0.48f
+                (c.salesVolume ?: 0) >= 1000 && c.rating == null -> 0.72f
+                (c.salesVolume ?: 0) >= 500 -> 0.91f
+                else -> 0.76f
+            }
+
+            // Product Lifecycle & Sustainability Index
+            val sustainabilityScore = when {
+                c.title.contains("heavyweight", true) || c.title.contains("cotton", true) || c.title.contains("300g", true) || c.title.contains("pure", true) -> 0.88f
+                c.title.contains("disposable", true) || c.title.contains("thin", true) -> 0.42f
+                else -> 0.70f
+            }
+
             val finalScore = (
                 (priceScore * wPrice) +
                 (salesScore * wSales) +
@@ -88,7 +107,7 @@ object IntelligenceSuite {
             ).toDouble().coerceIn(0.0, 100.0)
 
             val durability = when {
-                c.title.contains("warranty", true) || c.title.contains("保修") || c.title.contains("heavyweight", true) || c.title.contains("300g", true) -> "Heavy-Duty"
+                sustainabilityScore >= 0.85f -> "Heavy-Duty"
                 (c.salesVolume ?: 0) >= 2000 && (c.rating ?: 0.0) >= 4.7 -> "Proven Best"
                 else -> "Verified"
             }
@@ -106,6 +125,8 @@ object IntelligenceSuite {
                 valueScore = valueScore,
                 returnSafetyScore = returnSafetyScore,
                 shippingSpeedScore = shippingSpeedScore,
+                forensicScore = forensicScore,
+                sustainabilityScore = sustainabilityScore,
                 riskTier = tier,
                 trafficLight = light,
                 redFlagReasons = hits,
@@ -115,7 +136,8 @@ object IntelligenceSuite {
 
         val top100 = valid.take(100)
         val top5 = top100.take(5)
-        return PipelineResult(rawPool.size, rejected, top100, top5, medianHkd, priority)
+        val report = "Layer 4 Report: ${rawPool.size} scanned, $rejected blocked/over-budget, median HK$${medianHkd.toInt()}, net card discount ${"%.1f".format(bestNetDiscountPct)}%."
+        return PipelineResult(rawPool.size, rejected, top100, top5, medianHkd, priority, report)
     }
 
     fun askSellerZh(title: String, priceText: String): String =
@@ -126,6 +148,9 @@ object IntelligenceSuite {
         "te" -> "హలో, నేను తీసుకున్న '${title.take(24)}' లో సమస్య ఉంది: $issue. దయచేసి రీఫండ్ లేదా రీప్లేస్‌మెంట్ చేయండి."
         else -> "Hello, the item '${title.take(28)}' I received has an issue: $issue. Please assist with a return/refund or replacement."
     }
+
+    fun suggestBargainMessage(title: String): String =
+        "你好，我想买这款【${title.take(20)}】，请问有店铺优惠券或包邮折扣吗？谢谢！"
 
     fun buildProjectBom(goal: String): List<Pair<String, String>> {
         val g = goal.lowercase()

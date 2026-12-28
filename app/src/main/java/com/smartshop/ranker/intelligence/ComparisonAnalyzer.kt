@@ -42,7 +42,7 @@ object ComparisonAnalyzer {
         }
 
         val diffs = buildList {
-            add("True landed cost gap: HK$${items.minOf { it.effectiveCostHkd }.toInt()} vs HK$${items.maxOf { it.effectiveCostHkd }.toInt()} (HK$${priceSpread.toInt()} spread after cashback & FX fee).")
+            add("True landed cost gap: HK$${items.minOf { it.effectiveCostHkd }.toInt()} vs HK$${items.maxOf { it.effectiveCostHkd }.toInt()} (HK$${priceSpread.toInt()} spread after cashback, FX fee & duties).")
             if (maxSales > 0) add("Social proof: highest has $maxSales sold vs $minSales sold on the lowest.")
             if (fastest.shippingSpeedScore > items.minOf { it.shippingSpeedScore } + 0.15f) {
                 add("Shipping edge: ${fastest.marketplace.displayName} scores ${(fastest.shippingSpeedScore * 100).toInt()}% on speed vs ${(items.minOf { it.shippingSpeedScore } * 100).toInt()}%.")
@@ -51,7 +51,7 @@ object ComparisonAnalyzer {
             if (flagged.isNotEmpty()) {
                 add("Risk note: ${flagged.joinToString { "${it.marketplace.displayName} (${it.redFlagReasons.first()})" }}.")
             } else {
-                add("Safety check: no decoy, replica, or SKU-trap red flags detected.")
+                add("Forensic check: no decoy, replica, or SKU-trap red flags detected.")
             }
         }
 
@@ -73,5 +73,23 @@ object ComparisonAnalyzer {
         }
 
         return ComparisonInsight(overall, cheapest, fastest, safest, headline, diffs, tradeoffs)
+    }
+
+    fun defendRanking(top5: List<ProductCandidate>, question: String): String {
+        if (top5.size < 2) return "Scan at least 2 items so I can compare and defend the ranking."
+        val a = top5[0]
+        val b = top5[1]
+        val lower = question.lowercase()
+        val priceDiff = (b.effectiveCostHkd - a.effectiveCostHkd).toInt()
+        return when {
+            lower.contains("why") && (lower.contains("1") || lower.contains("2") || lower.contains("a") || lower.contains("b")) ->
+                "I ranked #1 (${a.title.take(26)}, ${a.finalScore.toInt()}/100) ahead of #2 (${b.title.take(26)}, ${b.finalScore.toInt()}/100) because #1 has ${a.salesVolume ?: 0} sold vs ${b.salesVolume ?: 0}, forensic trust ${(a.forensicScore * 100).toInt()}%, and a net price diff of HK$$priceDiff."
+            lower.contains("cheap") || lower.contains("price") ->
+                "Cheapest unit price in Top 5 is #${top5.indexOfFirst { it.id == top5.minByOrNull { x -> x.unitPriceHkd }?.id } + 1} at HK$${top5.minOf { it.unitPriceHkd }.toInt()}/unit after FX and cashback."
+            lower.contains("safe") || lower.contains("risk") ->
+                "Safest pick is #${top5.indexOfFirst { it.id == top5.maxByOrNull { x -> x.safetyScore * 0.6f + x.forensicScore * 0.4f }?.id } + 1} with zero hard-block flags and ${(top5.maxOf { it.forensicScore } * 100).toInt()}% forensic confidence."
+            else ->
+                "Current #1 (${a.marketplace.displayName}) scores ${a.finalScore.toInt()}/100 at HK$${a.effectiveCostHkd.toInt()} with durability rating '${a.durabilityHint}'. Ask 'why #1 over #2?', 'cheapest?', or 'safest?'."
+        }
     }
 }

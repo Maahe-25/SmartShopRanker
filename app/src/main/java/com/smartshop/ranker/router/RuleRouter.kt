@@ -56,11 +56,13 @@ object RuleRouter {
         return when {
             lower == "stop" || lower == "cancel" -> RouteAction.StopScan
             lower == "compare" || lower == "open compare" -> RouteAction.OpenFolder(AppFolder.COMPARE)
+            lower == "chat" || lower == "debate" || lower == "chatbot" -> RouteAction.OpenFolder(AppFolder.CHATBOT)
             lower == "vault" || lower == "receipts" -> RouteAction.OpenFolder(AppFolder.VAULT)
             lower == "alerts" -> RouteAction.OpenFolder(AppFolder.ALERTS)
             lower == "top 100" || lower == "pool" -> RouteAction.OpenFolder(AppFolder.TOP_100)
             lower.contains("design a drone") || lower.contains("bom") || lower.contains("project parts") -> RouteAction.BuildBom(text)
-            lower in conversational || lower.endsWith("?") -> RouteAction.GeneralChat(text)
+            lower in conversational -> RouteAction.GeneralChat(text)
+            lower.startsWith("why ") -> RouteAction.GeneralChat(text)
             else -> {
                 val m = budgetRegex.find(lower)
                 val rawNum = m?.groupValues?.getOrNull(1)?.toDoubleOrNull()
@@ -86,9 +88,10 @@ object RuleRouter {
                 }.takeIf { it.isNotEmpty() }
 
                 val cleaned = text
-                    .replace(Regex("(?i)^(find|search|buy|get|show|i want|need)\\s+(me\\s+)?(a\\s+|an\\s+)?"), "")
+                    .replace(Regex("(?i)^(?:hey|hi|bro|please|kindly|can you|could you|would you|i want to|i need to|help me|go and)\\s+"), "")
+                    .replace(Regex("(?i)^(?:please|kindly|can you|could you|find|search|look for|buy|get|show|i want|need)\\s+(?:me\\s+)?(?:a\\s+|an\\s+|some\\s+|good\\s+|best\\s+)?"), "")
                     .replace(budgetRegex, "")
-                    .replace(Regex("(?i)\\b(fast delivery|low cost|cheapest|safest|best rated|urgent|express|in|on|from|lo|and|only|taobao|amazon|flipkart|pinduoduo|pdd|chudu|kavali)\\b"), "")
+                    .replace(Regex("(?i)\\b(can|you|could|would|please|kindly|bro|find|search|buy|get|show|fast delivery|low cost|cheapest|safest|best rated|urgent|express|in|on|from|for|me|a|an|lo|and|only|taobao|amazon|flipkart|pinduoduo|pdd|chudu|kavali)\\b"), " ")
                     .replace(Regex("\\s+"), " ")
                     .trim { it.isWhitespace() || it == '.' || it == ',' || it == '?' || it == '!' }
                 if (cleaned.length >= 2) RouteAction.StartAutonomousScan(cleaned, maxHkd, explicit, detectedPriority) else RouteAction.GeneralChat(text)

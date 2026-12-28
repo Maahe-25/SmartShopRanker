@@ -40,7 +40,7 @@ object LlamaBridge {
         if (!nativeAvailable || !ModelManager.isModelReady(context)) return@withContext null
         if (!nativeLoadModel(ModelManager.modelFile(context).absolutePath, 2048, 4)) return@withContext null
         val summary = top5.take(5).mapIndexed { i, c -> "#${i + 1} [${c.marketplace.displayName}] ${c.title.take(36)} HK$${c.effectiveCostHkd.toInt()}" }.joinToString("\n")
-        val prompt = "<|im_start|>system\nYou are SmartShop AI, a sharp personal shopping & design assistant. Help plan projects (like drones/electronics) or pick shopping winners concisely.\nTop 5:\n$summary<|im_end|>\n<|im_start|>user\n$userMessage<|im_end|>\n<|im_start|>assistant\n"
+        val prompt = "<|im_start|>system\nYou are SmartShop AI, a sharp personal shopping & design assistant. Help plan projects (like drones/electronics) or defend Top 5 rankings concisely.\nTop 5:\n$summary<|im_end|>\n<|im_start|>user\n$userMessage<|im_end|>\n<|im_start|>assistant\n"
         val reply = runCatching { nativeGenerate(prompt, 240) }.getOrNull()?.trim()
         nativeFree()
         reply?.takeIf { it.isNotEmpty() }

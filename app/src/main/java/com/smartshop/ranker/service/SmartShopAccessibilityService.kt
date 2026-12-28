@@ -175,6 +175,16 @@ class SmartShopAccessibilityService : AccessibilityService() {
                             lastCount = storeCount
                         }
                     }
+
+                    // Capture direct links for top 3 items while still on Taobao
+                    if (mp == Marketplace.TAOBAO && isActive) {
+                        _statusText.value = "Capturing direct product links..."
+                        val topTitles = dao.getTopTitlesForKeyword(query, limit = 3)
+                        for (t in topTitles) {
+                            if (!isActive) break
+                            captureDirectLinkFromTopCard(mp, t, dao)
+                        }
+                    }
                 }
             } finally {
                 _scannedCount.value = dao.countForKeyword(query)
@@ -187,6 +197,72 @@ class SmartShopAccessibilityService : AccessibilityService() {
                 }
             }
         }
+    }
+
+    private suspend fun captureDirectLinkFromTopCard(
+        mp: Marketplace,
+        targetTitle: String,
+        dao: com.smartshop.ranker.memory.SmartShopDao
+    ) {
+        if (mp != Marketplace.TAOBAO) return
+        val root = rootInActiveWindow ?: return
+        val match = findNodeContainingText(root, targetTitle.take(14)) ?: return
+        val rect = Rect()
+        match.getBoundsInScreen(rect)
+        if (rect.isEmpty) return
+
+        tapAt(rect.exactCenterX(), rect.exactCenterY())
+        delay(1700)
+
+        val shareNode = rootInActiveWindow?.let {
+            findNodeContainingText(it, "Share") ?: findNodeContainingText(it, "分享")
+        }
+        if (shareNode != null) {
+            val sRect = Rect()
+            shareNode.getBoundsInScreen(sRect)
+            tapAt(sRect.exactCenterX(), sRect.exactCenterY())
+            delay(850)
+
+            val copyNode = rootInActiveWindow?.let {
+                findNodeContainingText(it, "Copy link")
+                    ?: findNodeContainingText(it, "复制链接")
+                    ?: findNodeContainingText(it, "Copy")
+            }
+            if (copyNode != null) {
+                val cRect = Rect()
+                copyNode.getBoundsInScreen(cRect)
+                tapAt(cRect.exactCenterX(), cRect.exactCenterY())
+                delay(500)
+
+                val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                    ?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                val urlMatch = Regex("https?://[^\\s\\u4e00-\\u9fa5]+").find(clip)?.value
+                val idMatch = Regex("(?:[?&]id=|item\\.htm\\?id=)(\\d{8,16})").find(clip)?.groupValues?.getOrNull(1)
+                if (urlMatch != null || idMatch != null) {
+                    dao.updateProductLink(targetTitle, urlMatch, idMatch)
+                }
+            }
+        }
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        delay(650)
+    }
+
+    private fun findNodeContainingText(node: AccessibilityNodeInfo?, needle: String): AccessibilityNodeInfo? {
+        if (node == null || needle.isBlank()) return null
+        val txt = node.text?.toString() ?: node.contentDescription?.toString() ?: ""
+        if (txt.contains(needle, ignoreCase = true)) return node
+        for (i in 0 until node.childCount) {
+            findNodeContainingText(node.getChild(i), needle)?.let { return it }
+        }
+        return null
+    }
+
+    private fun tapAt(x: Float, y: Float) {
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 80))
+            .build()
+        dispatchGesture(gesture, null, null)
     }
 
     private fun returnToSmartShop() {

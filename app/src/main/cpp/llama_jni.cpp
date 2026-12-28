@@ -13,14 +13,8 @@ static llama_context* g_ctx = nullptr;
 static std::string g_loaded_path;
 
 static void free_internal() {
-    if (g_ctx) {
-        llama_free(g_ctx);
-        g_ctx = nullptr;
-    }
-    if (g_model) {
-        llama_free_model(g_model);
-        g_model = nullptr;
-    }
+    if (g_ctx) { llama_free(g_ctx); g_ctx = nullptr; }
+    if (g_model) { llama_free_model(g_model); g_model = nullptr; }
     g_loaded_path.clear();
 }
 #endif

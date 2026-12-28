@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SmartShop AI v10.0</string>
-    <string name="accessibility_desc">Hybrid voice, manual, and automated shopping assistant with direct link capture, price history, unit-price normalizer, true landed cost ledger, and 7-factor trade-off analysis.</string>
+    <string name="app_name">SmartShop AI v11.0</string>
+    <string name="accessibility_desc">4-layer agentic shopping assistant with persistent Co-Pilot Debate Sandbox, conversational filler stripping, direct product deep-linking, forensic seller scoring, and true landed cost modeling.</string>
 </resources>

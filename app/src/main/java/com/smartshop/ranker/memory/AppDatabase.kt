@@ -56,6 +56,9 @@ interface SmartShopDao {
     @Query("SELECT COUNT(*) FROM scanned_items WHERE keyword = :keyword")
     suspend fun countForKeyword(keyword: String): Int
 
+    @Query("SELECT title FROM scanned_items WHERE keyword = :keyword ORDER BY salesVolume DESC LIMIT :limit")
+    suspend fun getTopTitlesForKeyword(keyword: String, limit: Int): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertItem(item: ScannedItemEntity)
 
@@ -83,7 +86,7 @@ interface SmartShopDao {
 
 @Database(
     entities = [ScannedItemEntity::class, PriceHistoryEntity::class, ReceiptVaultEntity::class, PriceAlertEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -91,7 +94,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
         fun getInstance(context: Context): AppDatabase = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "smartshop_v100.db")
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "smartshop_v110.db")
                 .fallbackToDestructiveMigration().build().also { INSTANCE = it }
         }
     }

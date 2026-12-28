@@ -58,9 +58,22 @@ object ProductParser {
         val joined = lines.joinToString("\n")
         val (currency, price) = parsePrice(joined) ?: return null
         if (price <= 0.0) return null
-        val title = lines.asSequence().map { cleanTitle(it) }
-            .filter { it.length >= 6 && !priceRegex.matches(it) && !salesEnRegex.matches(it) && !salesCnRegex.matches(it) && !isSelfScreenText(listOf(it)) }
+
+        // Isolate title by stripping prices, sales counts, and rating badges BEFORE length checks
+        val title = lines.asSequence()
+            .map { line ->
+                cleanTitle(line)
+                    .replace(priceRegex, " ")
+                    .replace(salesEnRegex, " ")
+                    .replace(salesCnRegex, " ")
+                    .replace(ratingRegex, " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+            }
+            .filter { it.length >= 6 && !isSelfScreenText(listOf(it)) }
+            .filter { Regex("[A-Za-z\\u4e00-\\u9fa5]{4,}").containsMatchIn(it) }
             .maxByOrNull { it.length } ?: return null
+
         val hkd = estimateHkd(currency, price)
         return ProductCandidate(
             keyword = keyword,

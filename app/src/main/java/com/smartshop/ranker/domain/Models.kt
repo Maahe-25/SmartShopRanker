@@ -15,17 +15,27 @@ enum class ShoppingPriority(val label: String, val shortTag: String) {
     BEST_RATED("Best Rated", "Top ★")
 }
 
+enum class AgentPhase(val label: String) {
+    IDLE("Ready"),
+    LISTENING("Listening..."),
+    PERCEPTION("Layer 1: Parsing Intent..."),
+    STRATEGY("Layer 2: Planning Search..."),
+    EXECUTING("Layer 3: Scanning & Capturing Links..."),
+    SYNTHESIS("Layer 4: Adversarial Trust Check...")
+}
+
 enum class RiskTier { LOW, MED, HIGH, BLOCK }
 enum class TrafficLight { GREEN, YELLOW, RED }
 
 enum class AppFolder(val title: String, val icon: String) {
     HOME("Assistant Hub", "🏠"),
+    CHATBOT("Co-Pilot Debate", "💬"),
     TOP_100("Top 100 Pool", "📊"),
     COMPARE("AI Compare", "⚖️"),
     BOM("Project Planner", "🔧"),
-    VAULT("Receipt Vault", "🧾"),
-    ALERTS("Price Alerts", "🔔"),
-    SETTINGS("Settings & Brain", "⚙️")
+    VAULT("Receipt & Disputes", "🧾"),
+    ALERTS("Price Sentinel", "🔔"),
+    SETTINGS("Settings & Risk", "⚙️")
 }
 
 data class ProductCandidate(
@@ -52,6 +62,8 @@ data class ProductCandidate(
     val valueScore: Float = 0f,
     val returnSafetyScore: Float = 0f,
     val shippingSpeedScore: Float = 0f,
+    val forensicScore: Float = 0.85f,
+    val sustainabilityScore: Float = 0.72f,
     val riskTier: RiskTier = RiskTier.LOW,
     val trafficLight: TrafficLight = TrafficLight.GREEN,
     val redFlagReasons: List<String> = emptyList(),
@@ -68,7 +80,8 @@ data class PipelineResult(
     val top100: List<ProductCandidate>,
     val top5: List<ProductCandidate>,
     val medianHkd: Double,
-    val priorityUsed: ShoppingPriority = ShoppingPriority.BALANCED
+    val priorityUsed: ShoppingPriority = ShoppingPriority.BALANCED,
+    val transparencyReport: String = ""
 )
 
 data class ChatMessage(val isUser: Boolean, val text: String, val timestamp: Long = System.currentTimeMillis())
