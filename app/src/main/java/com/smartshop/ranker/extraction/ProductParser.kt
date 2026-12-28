@@ -8,13 +8,13 @@ data class TextBlock(val text: String, val left: Int = 0, val top: Int = 0, val 
 object ProductParser {
     private val selfNoise = listOf("smartshop", "autonomous co-pilot", "top 100", "get brain", "command center")
     private val captchaTriggers = listOf("安全验证", "滑动验证", "拖动滑块", "verify you are human", "captcha", "robot check")
-    private val promoNoiseRegex = Regex("(?i)\b(YEAR END SALE|TMALL|FREE SHIPPING|FLASH SALE|SUPER DEAL|SPONSORED|AD)\b|天猫|包邮|广告|热卖|限时")
-    private val priceRegex = Regex("(HK\$|RMB|[¥￥₹$])\s*(\d{1,6}(?:,\d{3})*(?:\.\d{1,2})?)")
-    private val salesCnRegex = Regex("(?:已售|月销|拼|售出)?\s*(\d+(?:\.\d+)?)\s*(万|萬|千)?\+?\s*(?:人付款|人收货|件|笔|单)")
-    private val salesEnRegex = Regex("(\d+(?:\.\d+)?)\s*([KkMm])?\+?\s*(?:bought|sold|orders)", RegexOption.IGNORE_CASE)
-    private val ratingRegex = Regex("(?<!\d)([34]\.\d|5\.0)\s*(?:分|星|★|out of 5|/\s*5)", RegexOption.IGNORE_CASE)
-    private val taobaoItemIdRegex = Regex("(?:[?&]id=|item\.htm\?id=)(\d{8,16})")
-    private val urlRegex = Regex("https?://[^\s\u4e00-\u9fa5]+")
+    private val promoNoiseRegex = Regex("(?i)\\b(YEAR END SALE|TMALL|FREE SHIPPING|FLASH SALE|SUPER DEAL|SPONSORED|AD)\\b|天猫|包邮|广告|热卖|限时")
+    private val priceRegex = Regex("(HK\\$|RMB|[¥￥₹$])\\s*(\\d{1,6}(?:,\\d{3})*(?:\\.\\d{1,2})?)")
+    private val salesCnRegex = Regex("(?:已售|月销|拼|售出)?\\s*(\\d+(?:\\.\\d+)?)\\s*(万|萬|千)?\\+?\\s*(?:人付款|人收货|件|笔|单)")
+    private val salesEnRegex = Regex("(\\d+(?:\\.\\d+)?)\\s*([KkMm])?\\+?\\s*(?:bought|sold|orders)", RegexOption.IGNORE_CASE)
+    private val ratingRegex = Regex("(?<!\\d)([34]\\.\\d|5\\.0)\\s*(?:分|星|★|out of 5|/\\s*5)", RegexOption.IGNORE_CASE)
+    private val taobaoItemIdRegex = Regex("(?:[?&]id=|item\\.htm\\?id=)(\\d{8,16})")
+    private val urlRegex = Regex("https?://[^\\s\\u4e00-\\u9fa5]+")
 
     fun isSelfScreenText(lines: List<String>): Boolean =
         lines.joinToString(" ").lowercase().let { j -> selfNoise.any { j.contains(it) } }
@@ -23,7 +23,7 @@ object ProductParser {
         lines.joinToString(" ").lowercase().let { j -> captchaTriggers.firstOrNull { j.contains(it.lowercase()) } }
 
     fun cleanTitle(raw: String): String =
-        raw.replace(promoNoiseRegex, " ").replace(Regex("\s+"), " ").trim().take(120)
+        raw.replace(promoNoiseRegex, " ").replace(Regex("\\s+"), " ").trim().take(120)
 
     fun parseScreenBlocks(blocks: List<TextBlock>, marketplace: Marketplace, keyword: String): List<ProductCandidate> {
         if (blocks.isEmpty() || isSelfScreenText(blocks.map { it.text })) return emptyList()
