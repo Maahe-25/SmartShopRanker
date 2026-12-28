@@ -10,6 +10,16 @@ enum class Marketplace(val displayName: String, val defaultCurrency: String, val
 enum class RiskTier { LOW, MED, HIGH, BLOCK }
 enum class TrafficLight { GREEN, YELLOW, RED }
 
+enum class AppFolder(val title: String, val icon: String) {
+    HOME("Command Center", "🏠"),
+    TOP_100("Top 100 Pool", "📊"),
+    COMPARE("Compare Items", "⚖️"),
+    BOM("Project BOM", "🔧"),
+    VAULT("Receipt Vault", "🧾"),
+    ALERTS("Price Alerts", "🔔"),
+    SETTINGS("Settings & Brain", "⚙️")
+}
+
 data class ProductCandidate(
     val id: Long = 0,
     val keyword: String,
@@ -29,10 +39,13 @@ data class ProductCandidate(
     val salesScore: Float = 0f,
     val trustScore: Float = 0f,
     val safetyScore: Float = 0f,
+    val valueScore: Float = 0f,
+    val returnSafetyScore: Float = 0f,
+    val shippingSpeedScore: Float = 0f,
     val riskTier: RiskTier = RiskTier.LOW,
     val trafficLight: TrafficLight = TrafficLight.GREEN,
     val redFlagReasons: List<String> = emptyList(),
-    val durabilityHint: String = "Standard",
+    val durabilityHint: String = "Verified",
     val capturedAt: Long = System.currentTimeMillis()
 )
 
@@ -41,8 +54,8 @@ data class CardPerk(val name: String, val cashbackPercent: Double)
 data class PipelineResult(
     val totalScanned: Int,
     val rejectedCount: Int,
-    val top20: List<ProductCandidate>,
-    val top3: List<ProductCandidate>,
+    val top100: List<ProductCandidate>,
+    val top5: List<ProductCandidate>,
     val medianHkd: Double
 )
 

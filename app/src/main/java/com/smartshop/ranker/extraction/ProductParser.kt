@@ -6,7 +6,7 @@ import com.smartshop.ranker.domain.ProductCandidate
 data class TextBlock(val text: String, val left: Int = 0, val top: Int = 0, val right: Int = 0, val bottom: Int = 0)
 
 object ProductParser {
-    private val selfNoise = listOf("smartshop", "autonomous co-pilot", "top 20", "get brain", "co-pilot:")
+    private val selfNoise = listOf("smartshop", "autonomous co-pilot", "top 100", "get brain", "command center")
     private val captchaTriggers = listOf("安全验证", "滑动验证", "拖动滑块", "verify you are human", "captcha", "robot check")
     private val promoNoiseRegex = Regex("(?i)\b(YEAR END SALE|TMALL|FREE SHIPPING|FLASH SALE|SUPER DEAL|SPONSORED|AD)\b|天猫|包邮|广告|热卖|限时")
     private val priceRegex = Regex("(HK\$|RMB|[¥￥₹$])\s*(\d{1,6}(?:,\d{3})*(?:\.\d{1,2})?)")
@@ -50,8 +50,7 @@ object ProductParser {
 
     internal fun parseSingleCard(lines: List<String>, marketplace: Marketplace, keyword: String): ProductCandidate? {
         if (isSelfScreenText(lines)) return null
-        val joined = lines.joinToString("
-")
+        val joined = lines.joinToString("\n")
         val (currency, price) = parsePrice(joined) ?: return null
         if (price <= 0.0) return null
         val title = lines.asSequence().map { cleanTitle(it) }
@@ -98,7 +97,8 @@ object ProductParser {
             effectiveCostHkd = hkd,
             rating = ratingRegex.find(cleaned)?.groupValues?.getOrNull(1)?.toDoubleOrNull(),
             salesVolume = parseSales(cleaned),
-            productUrl = urlRegex.find(cleaned)?.value
+            productUrl = urlRegex.find(cleaned)?.value,
+            itemId = taobaoItemIdRegex.find(cleaned)?.groupValues?.getOrNull(1)
         )
     }
 

@@ -1,4 +1,4 @@
-name: Build SmartShop AI v6.0
+name: Build SmartShop AI v7.0
 
 on:
   push:
@@ -38,5 +38,5 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: SmartShopAI-v6.0-debug-apk
+          name: SmartShopAI-v7.0-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk

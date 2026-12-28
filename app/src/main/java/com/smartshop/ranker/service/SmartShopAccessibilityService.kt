@@ -52,11 +52,63 @@ class SmartShopAccessibilityService : AccessibilityService() {
         private val _scanCompleteCounter = MutableStateFlow(0)
         val scanCompleteCounter: StateFlow<Int> = _scanCompleteCounter
 
-        fun startAutonomousScan(query: String, marketplaces: List<Marketplace>, targetTotal: Int = 100) {
+        fun startAutonomousScan(query: String, marketplaces: List<Marketplace>, targetTotal: Int = 120) {
             instance?.runAutonomousScan(query, marketplaces, targetTotal)
         }
 
         fun stopScan() { instance?.cancelScan() }
+
+        fun openProductNative(context: Context, mp: Marketplace, title: String, itemId: String?, productUrl: String?) {
+            val q = Uri.encode(title.take(36))
+            val deepLinks = buildList {
+                if (mp == Marketplace.TAOBAO && !itemId.isNullOrBlank()) {
+                    add("taobao://item.taobao.com/item.htm?id=$itemId")
+                    add("tbopen://m.taobao.com/tbopen/index.html?action=ali.open.nav&module=h5&h5Url=${Uri.encode("https://item.taobao.com/item.htm?id=$itemId")}")
+                }
+                if (!productUrl.isNullOrBlank()) {
+                    if (mp == Marketplace.TAOBAO) {
+                        add("tbopen://m.taobao.com/tbopen/index.html?action=ali.open.nav&module=h5&h5Url=${Uri.encode(productUrl)}")
+                    }
+                    add(productUrl)
+                }
+                when (mp) {
+                    Marketplace.TAOBAO -> {
+                        add("taobao://s.taobao.com/search?q=$q")
+                        add("tbopen://m.taobao.com/tbopen/index.html?action=ali.open.nav&module=h5&h5Url=${Uri.encode("https://s.taobao.com/search?q=$q")}")
+                    }
+                    Marketplace.AMAZON -> add("com.amazon.mobile.shopping.web://www.amazon.com/s?k=$q")
+                    Marketplace.FLIPKART -> add("flipkart://fk.dl/search?q=$q")
+                    Marketplace.PINDUODUO -> add("pinduoduo://com.xunmeng.pinduoduo/search_result.html?search_key=$q")
+                }
+            }
+            val webUrl = productUrl ?: when (mp) {
+                Marketplace.TAOBAO -> "https://s.taobao.com/search?q=$q"
+                Marketplace.AMAZON -> "https://www.amazon.com/s?k=$q"
+                Marketplace.FLIPKART -> "https://www.flipkart.com/search?q=$q"
+                Marketplace.PINDUODUO -> "https://mobile.yangkeduo.com/search_result.html?search_key=$q"
+            }
+
+            (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(
+                ClipData.newPlainText("SmartShopQuery", title.take(36))
+            )
+
+            val installedPkg = mp.packageNames.firstOrNull { context.packageManager.getLaunchIntentForPackage(it) != null }
+            if (installedPkg != null) {
+                for (link in deepLinks) {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).apply {
+                        setPackage(installedPkg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (runCatching { context.startActivity(intent) }.isSuccess) return
+                }
+                context.packageManager.getLaunchIntentForPackage(installedPkg)?.let {
+                    it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(it)
+                    return
+                }
+            }
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) }
+        }
     }
 
     override fun onServiceConnected() {
@@ -78,20 +130,18 @@ class SmartShopAccessibilityService : AccessibilityService() {
 
         scanJob = scope.launch {
             val dao = AppDatabase.getInstance(applicationContext).dao()
-            val perStoreTarget = (targetTotal / marketplaces.size.coerceAtLeast(1)).coerceAtLeast(25)
+            val perStoreTarget = (targetTotal / marketplaces.size.coerceAtLeast(1)).coerceAtLeast(35)
 
             for (mp in marketplaces) {
                 if (!isActive) break
-                _statusText.value = "Opening ${mp.displayName} for "$query"..."
-                openMarketplace(mp, query)
-                delay(3200)
-
-                // If Taobao/PDD opened on Home instead of Search results, auto-fill search box if editable node exists
+                _statusText.value = "Opening ${mp.displayName} for \"$query\"..."
+                openProductNative(this@SmartShopAccessibilityService, mp, query, null, null)
+                delay(3000)
                 withContext(Dispatchers.Main) { tryFillSearchInput(query) }
-                delay(1800)
+                delay(1600)
 
                 var scrolls = 0
-                val maxScrolls = 14
+                val maxScrolls = 18
                 var storeCount = 0
                 while (isActive && scrolls < maxScrolls && storeCount < perStoreTarget) {
                     val totalNow = dao.countForKeyword(query)
@@ -105,13 +155,13 @@ class SmartShopAccessibilityService : AccessibilityService() {
                     withContext(Dispatchers.Main) { performScrollDown() }
                     scrolls++
                     storeCount = dao.countForKeyword(query)
-                    delay(1500)
+                    delay(1400)
                 }
             }
 
             _scannedCount.value = dao.countForKeyword(query)
             _isScanning.value = false
-            _statusText.value = "Collected ${_scannedCount.value} items → Ranking Top 20..."
+            _statusText.value = "Collected ${_scannedCount.value} items → Ranking Top 100..."
             _scanCompleteCounter.value += 1
 
             delay(350)
@@ -127,9 +177,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
         fun findEditable(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             if (node == null) return null
             if (node.isEditable) return node
-            for (i in 0 until node.childCount) {
-                findEditable(node.getChild(i))?.let { return it }
-            }
+            for (i in 0 until node.childCount) findEditable(node.getChild(i))?.let { return it }
             return null
         }
         findEditable(root)?.let { edit ->
@@ -182,36 +230,6 @@ class SmartShopAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun openMarketplace(mp: Marketplace, query: String) {
-        val q = Uri.encode(query)
-        val (deepLinks, webUrl) = when (mp) {
-            Marketplace.TAOBAO -> listOf(
-                "taobao://s.taobao.com/search?q=$q",
-                "tbopen://m.taobao.com/tbopen/index.html?action=ali.open.nav&module=h5&h5Url=${Uri.encode("https://s.taobao.com/search?q=$q")}"
-            ) to "https://s.taobao.com/search?q=$q"
-            Marketplace.AMAZON -> listOf("com.amazon.mobile.shopping.web://www.amazon.com/s?k=$q") to "https://www.amazon.com/s?k=$q"
-            Marketplace.FLIPKART -> listOf("flipkart://fk.dl/search?q=$q") to "https://www.flipkart.com/search?q=$q"
-            Marketplace.PINDUODUO -> listOf("pinduoduo://com.xunmeng.pinduoduo/search_result.html?search_key=$q") to "https://mobile.yangkeduo.com/search_result.html?search_key=$q"
-        }
-        val installedPkg = mp.packageNames.firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
-        if (installedPkg != null) {
-            for (link in deepLinks) {
-                if (runCatching {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).apply {
-                            setPackage(installedPkg)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        })
-                    }.isSuccess) return
-            }
-            packageManager.getLaunchIntentForPackage(installedPkg)?.let {
-                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(it)
-                return
-            }
-        }
-        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) }
-    }
-
     private fun cancelScan() {
         scanJob?.cancel()
         scanJob = null
@@ -226,7 +244,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
             moveTo(x, dm.heightPixels * 0.80f)
             lineTo(x, dm.heightPixels * 0.22f)
         }
-        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 380)).build(), null, null)
+        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 360)).build(), null, null)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

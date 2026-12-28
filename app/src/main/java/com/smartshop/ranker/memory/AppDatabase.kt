@@ -26,7 +26,17 @@ data class ReceiptVaultEntity(
     val title: String,
     val marketplace: String,
     val paidHkd: Double,
-    val boughtAt: Long = System.currentTimeMillis()
+    val boughtAt: Long = System.currentTimeMillis(),
+    val returnDeadlineDays: Int = 7
+)
+
+@Entity(tableName = "price_alerts")
+data class PriceAlertEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val query: String,
+    val targetHkd: Double,
+    val marketplacesCsv: String,
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 @Dao
@@ -48,15 +58,21 @@ interface SmartShopDao {
 
     @Query("SELECT * FROM receipt_vault ORDER BY boughtAt DESC")
     fun observeReceipts(): Flow<List<ReceiptVaultEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveAlert(alert: PriceAlertEntity)
+
+    @Query("SELECT * FROM price_alerts ORDER BY createdAt DESC")
+    fun observeAlerts(): Flow<List<PriceAlertEntity>>
 }
 
-@Database(entities = [ScannedItemEntity::class, ReceiptVaultEntity::class], version = 1, exportSchema = false)
+@Database(entities = [ScannedItemEntity::class, ReceiptVaultEntity::class, PriceAlertEntity::class], version = 1, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): SmartShopDao
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
         fun getInstance(context: Context): AppDatabase = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "smartshop_v60.db")
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "smartshop_v70.db")
                 .fallbackToDestructiveMigration().build().also { INSTANCE = it }
         }
     }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SmartShop AI v6.0</string>
-    <string name="accessibility_desc">Autonomous shopping co-pilot that scans up to 100 items across Taobao, Amazon, Flipkart, and Pinduoduo, ranks the Top 20 locally, and uses on-device Qwen2.5-0.5B to recommend your Top 3.</string>
+    <string name="app_name">SmartShop AI v7.0</string>
+    <string name="accessibility_desc">Autonomous shopping co-pilot that scans listings across Taobao, Amazon, Flipkart, and Pinduoduo, ranks the Top 100 across 7 factors, and uses on-device Qwen2.5-0.5B to pick your Top 5.</string>
 </resources>

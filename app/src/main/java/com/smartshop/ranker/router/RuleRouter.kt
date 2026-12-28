@@ -11,26 +11,31 @@ sealed class RouteAction {
 
 object RuleRouter {
     private val teluguMap = listOf(
-        "జాకెట్" to "jacket",
-        "అండర్" to "under",
-        "లోపు" to "under",
-        "రుపీస్" to "rupees",
-        "రూపాయలు" to "rupees",
-        "డాలర్స్" to "dollars",
-        "షూస్" to "shoes",
-        "వాచ్" to "watch",
-        "హెడ్‌ఫోన్స్" to "headphones",
-        "ఇయర్‌బడ్స్" to "earbuds",
-        "ఫోన్" to "phone",
-        "బ్యాగ్" to "bag",
-        "షర్ట్" to "shirt",
-        "ప్యాంట్" to "pant",
-        "టావోబావో" to "taobao",
-        "అమెజాన్" to "amazon",
-        "ఫ్లిప్‌కార్ట్" to "flipkart",
-        "పిన్‌డుయోడుయో" to "pinduoduo",
-        "చూడు" to "",
-        "కావాలి" to ""
+        // Multi-word phrases first so partial matches don't break them
+        "పవర్ బ్యాంక్" to "power bank",
+        "స్మార్ట్ వాచ్" to "smartwatch",
+        "టీ షర్ట్" to "t-shirt",
+        // Budgets & verbs
+        "అండర్" to "under", "లోపు" to "under", "బిలో" to "under", "తక్కువ" to "under",
+        "రుపీస్" to "rupees", "రూపాయలు" to "rupees", "డాలర్స్" to "dollars",
+        "చూడు" to "", "చూపించు" to "", "కావాలి" to "", "కొనాలి" to "", "వెతుకు" to "",
+        "మంచి" to "best", "చౌక" to "cheap", "అవును" to "yes", "వద్దు" to "no",
+        // Marketplaces
+        "టావోబావో" to "taobao", "అమెజాన్" to "amazon", "ఫ్లిప్‌కార్ట్" to "flipkart", "పిన్‌డుయోడుయో" to "pinduoduo",
+        // Electronics & gadgets
+        "ఫోన్" to "phone", "మొబైల్" to "mobile", "లాప్‌టాప్" to "laptop", "టాబ్లెట్" to "tablet",
+        "చార్జర్" to "charger", "కేబుల్" to "cable",
+        "హెడ్‌ఫోన్స్" to "headphones", "ఇయర్‌బడ్స్" to "earbuds", "స్పీకర్" to "speaker",
+        "వాచ్" to "watch", "కెమెరా" to "camera",
+        "మౌస్" to "mouse", "కీబోర్డ్" to "keyboard", "టీవీ" to "tv",
+        // Clothing & accessories
+        "జాకెట్" to "jacket", "షూస్" to "shoes", "చెప్పులు" to "slippers", "సాక్స్" to "socks",
+        "షర్ట్" to "shirt", "ప్యాంట్" to "pant", "జీన్స్" to "jeans",
+        "బ్యాగ్" to "bag", "పర్స్" to "wallet", "కళ్ళద్దాలు" to "sunglasses", "గొడుగు" to "umbrella",
+        "బట్టలు" to "clothes", "టోపీ" to "cap",
+        // Home & everyday
+        "బాటిల్" to "bottle", "కుర్చీ" to "chair", "టేబుల్" to "table", "లైట్" to "light",
+        "ఫ్యాన్" to "fan", "దిండు" to "pillow", "దుప్పటి" to "blanket", "కవర్" to "cover"
     )
 
     fun normalizeToEnglish(input: String): String {

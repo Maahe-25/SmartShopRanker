@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.mlkit.vision.common.InputImage
@@ -50,6 +51,7 @@ import com.smartshop.ranker.intelligence.IntelligenceSuite
 import com.smartshop.ranker.llm.LlamaBridge
 import com.smartshop.ranker.llm.ModelManager
 import com.smartshop.ranker.memory.AppDatabase
+import com.smartshop.ranker.memory.PriceAlertEntity
 import com.smartshop.ranker.memory.ReceiptVaultEntity
 import com.smartshop.ranker.memory.ScannedItemEntity
 import com.smartshop.ranker.router.RouteAction
@@ -57,6 +59,7 @@ import com.smartshop.ranker.router.RuleRouter
 import com.smartshop.ranker.service.SmartShopAccessibilityService
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import java.io.File
 import java.util.Locale
 
 private val BgDark = Color(0xFF0B1120)
@@ -74,7 +77,7 @@ class MainActivity : ComponentActivity() {
         handleIncomingShare(intent)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = BgDark, surface = CardDark, primary = AccentEmerald)) {
-                SmartShopExecutiveDashboard()
+                SmartShopV70App()
             }
         }
     }
@@ -92,20 +95,7 @@ class MainActivity : ComponentActivity() {
                 val shared = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
                 val c = ProductParser.parseSharedText(shared) ?: return
                 lifecycleScope.launch {
-                    dao.insertItem(
-                        ScannedItemEntity(
-                            keyword = c.keyword,
-                            marketplace = c.marketplace.name,
-                            title = c.title,
-                            currencySymbol = c.currencySymbol,
-                            totalPrice = c.totalPrice,
-                            landedCostHkd = c.landedCostHkd,
-                            rating = c.rating,
-                            salesVolume = c.salesVolume,
-                            productUrl = c.productUrl,
-                            itemId = null
-                        )
-                    )
+                    dao.insertItem(ScannedItemEntity(keyword = c.keyword, marketplace = c.marketplace.name, title = c.title, currencySymbol = c.currencySymbol, totalPrice = c.totalPrice, landedCostHkd = c.landedCostHkd, rating = c.rating, salesVolume = c.salesVolume, productUrl = c.productUrl, itemId = c.itemId))
                 }
                 Toast.makeText(this, "Imported link into pipeline!", Toast.LENGTH_SHORT).show()
             }
@@ -116,20 +106,7 @@ class MainActivity : ComponentActivity() {
                     runCatching {
                         val text = recognizer.process(InputImage.fromFilePath(applicationContext, uri)).await().text
                         ProductParser.parseSharedText(text, "Screenshot")?.let { c ->
-                            dao.insertItem(
-                                ScannedItemEntity(
-                                    keyword = c.keyword,
-                                    marketplace = c.marketplace.name,
-                                    title = c.title,
-                                    currencySymbol = c.currencySymbol,
-                                    totalPrice = c.totalPrice,
-                                    landedCostHkd = c.landedCostHkd,
-                                    rating = c.rating,
-                                    salesVolume = c.salesVolume,
-                                    productUrl = c.productUrl,
-                                    itemId = null
-                                )
-                            )
+                            dao.insertItem(ScannedItemEntity(keyword = c.keyword, marketplace = c.marketplace.name, title = c.title, currencySymbol = c.currencySymbol, totalPrice = c.totalPrice, landedCostHkd = c.landedCostHkd, rating = c.rating, salesVolume = c.salesVolume, productUrl = c.productUrl, itemId = c.itemId))
                         }
                     }
                 }
@@ -139,46 +116,52 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun SleekScoreBar(label: String, value: Float, color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Text(label, color = TextMuted, fontSize = 11.sp, modifier = Modifier.width(46.dp))
-        Box(modifier = Modifier.weight(1f).height(6.dp).clip(CircleShape).background(Color(0xFF0F172A))) {
+private fun ScoreBar(label: String, value: Float, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+        Text(label, color = TextMuted, fontSize = 10.sp, maxLines = 1, modifier = Modifier.width(52.dp))
+        Box(modifier = Modifier.weight(1f).height(5.dp).clip(CircleShape).background(Color(0xFF0F172A))) {
             Box(modifier = Modifier.fillMaxHeight().fillMaxWidth(value.coerceIn(0.06f, 1f)).clip(CircleShape).background(color))
         }
-        Text(" ${(value * 100).toInt()}%", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(34.dp))
+        Text(" ${(value * 100).toInt()}%", color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.width(34.dp))
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SmartShopExecutiveDashboard() {
+fun SmartShopV70App() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
     val db = remember { AppDatabase.getInstance(context) }
 
     val rawItems by db.dao().observeItems().collectAsState(initial = emptyList())
     val receipts by db.dao().observeReceipts().collectAsState(initial = emptyList())
+    val alerts by db.dao().observeAlerts().collectAsState(initial = emptyList())
     val statusText by SmartShopAccessibilityService.statusText.collectAsState()
     val isScanning by SmartShopAccessibilityService.isScanning.collectAsState()
-    val scannedCount by SmartShopAccessibilityService.scannedCount.collectAsState()
     val scanDoneCount by SmartShopAccessibilityService.scanCompleteCounter.collectAsState()
     val modelState by ModelManager.state.collectAsState()
     val modelProgress by ModelManager.progress.collectAsState()
 
+    var currentFolder by remember { mutableStateOf(AppFolder.HOME) }
     var input by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
     var activeMaxHkd by remember { mutableStateOf<Double?>(null) }
+    var bomInput by remember { mutableStateOf("ESP32-S3 camera BOM") }
     var useTeluguVoice by remember { mutableStateOf(false) }
-    var blindBuyOnly by remember { mutableStateOf(false) }
-    var showTop20Drawer by remember { mutableStateOf(false) }
     var activeCardVisa by remember { mutableStateOf(true) }
+    var activeCardAlipay by remember { mutableStateOf(false) }
+    var fastDeliveryOnly by remember { mutableStateOf(false) }
     var isThinking by remember { mutableStateOf(false) }
-    var brainVerdict by remember { mutableStateOf<String?>(null) }
     val selectedStores = remember { mutableStateListOf(Marketplace.TAOBAO) }
+    val compareIds = remember { mutableStateListOf<Long>() }
 
-    val activeCards = if (activeCardVisa) listOf(CardPerk("Visa 5%", 5.0)) else emptyList()
+    val activeCards = buildList {
+        if (activeCardVisa) add(CardPerk("Visa 5%", 5.0))
+        if (activeCardAlipay) add(CardPerk("AlipayHK 3%", 3.0))
+    }
 
-    val pipeline = remember(rawItems, activeCardVisa, activeMaxHkd) {
+    val pipeline = remember(rawItems, activeCardVisa, activeCardAlipay, activeMaxHkd, fastDeliveryOnly) {
         val domain = rawItems.map { e ->
             ProductCandidate(
                 id = e.id,
@@ -195,10 +178,8 @@ fun SmartShopExecutiveDashboard() {
                 capturedAt = e.capturedAt
             )
         }
-        IntelligenceSuite.runPipeline(domain, activeCards, maxHkdBudget = activeMaxHkd)
+        IntelligenceSuite.runPipeline(domain, activeCards, maxHkdBudget = activeMaxHkd, onlyFastDelivery = fastDeliveryOnly)
     }
-
-    val displayedWinners = if (blindBuyOnly) pipeline.top3.take(1) else pipeline.top3
 
     val tts = remember {
         var instance: TextToSpeech? = null
@@ -208,26 +189,21 @@ fun SmartShopExecutiveDashboard() {
 
     val messages = remember {
         mutableStateListOf(
-            ChatMessage(false, "Ready. Tell me what you want (e.g., "shoes under 40 HKD" or "jacket under 100"). I will scan up to 100 listings, filter scams, rank the Top 20, and use your on-device Brain to pick the Top 3.")
+            ChatMessage(false, "SmartShop AI v7.0 ready. Tap ☰ on the top-left to open your folders (Top 100 Pool, Compare, BOM, Vault, Alerts, Settings). Ask for any item like \"shoes under 40 HKD\" — I will scan, score across 7 factors, and feed the Top 100 to your Brain for your Top 5!")
         )
     }
 
-    // Automatically pass Top 20 into Qwen2.5-0.5B Brain when scan completes!
     LaunchedEffect(scanDoneCount) {
-        if (scanDoneCount > 0 && pipeline.top20.isNotEmpty()) {
-            messages += ChatMessage(false, "Scanned ${pipeline.totalScanned} items → filtered ${pipeline.rejectedCount} bad listings → sending Top ${pipeline.top20.size} to Qwen2.5 Brain...")
+        if (scanDoneCount > 0 && pipeline.top100.isNotEmpty()) {
+            messages += ChatMessage(false, "Scored ${pipeline.totalScanned} items → sending Top ${pipeline.top100.size} (7-factor scores) to Qwen2.5 Brain for your Top 5...")
             isThinking = true
-            val verdict = LlamaBridge.rankTop20ToTop3(context, activeQuery, pipeline.top20)
+            val verdict = LlamaBridge.rankTop100ToTop5(context, activeQuery, pipeline.top100)
             isThinking = false
-            brainVerdict = verdict
-            if (verdict != null) {
-                messages += ChatMessage(false, "🧠 Brain Top-3 Decision:
-$verdict")
-            } else {
-                messages += ChatMessage(false, "Top 3 visual podium is ready above! (Tap Get Brain in the top bar for AI reasoning commentary.)")
-            }
-        } else if (scanDoneCount > 0) {
-            messages += ChatMessage(false, "Scan finished (${pipeline.totalScanned} seen), 0 items matched your budget/safety rules. Try raising your budget slightly.")
+            messages += ChatMessage(
+                false,
+                if (verdict != null) "🧠 Brain Top-5 Picks:\n$verdict"
+                else "Top 5 podium is ready above! (Download Brain in ☰ Settings for AI reasoning commentary.)"
+            )
         }
     }
 
@@ -242,33 +218,27 @@ $verdict")
                 messages += ChatMessage(false, "Scan stopped.")
             }
             is RouteAction.BuildBom -> {
-                val parts = IntelligenceSuite.buildProjectBom(action.goal)
-                messages += ChatMessage(false, "🔧 Project BOM:
-" + parts.joinToString("
-") { "• ${it.first} (${it.second})" })
+                bomInput = action.goal
+                currentFolder = AppFolder.BOM
             }
             is RouteAction.StartAutonomousScan -> {
                 activeQuery = action.query
                 activeMaxHkd = action.maxHkd
-                brainVerdict = null
                 val targets = action.explicitMarketplaces ?: selectedStores.toList().ifEmpty { listOf(Marketplace.TAOBAO) }
-
                 if (!SmartShopAccessibilityService.isBound) {
-                    messages += ChatMessage(false, "Tap the red Co-Pilot: OFF pill at the top first so I can scroll and collect 100 items automatically.")
+                    messages += ChatMessage(false, "Tap ● OFF at the top right to arm the Co-Pilot Accessibility Service first.")
                     return
                 }
-
                 scope.launch { db.dao().clearItems() }
-                SmartShopAccessibilityService.startAutonomousScan(action.query, targets, targetTotal = 100)
-                val bText = action.maxHkd?.let { " ≤ HK$${it.toInt()}" } ?: ""
-                messages += ChatMessage(false, "Launching autonomous 100-item hunt across ${targets.joinToString(" + ") { it.displayName }} for "${action.query}"$bText...")
+                SmartShopAccessibilityService.startAutonomousScan(action.query, targets, targetTotal = 120)
+                messages += ChatMessage(false, "Hunting across ${targets.joinToString(" + ") { it.displayName }} for \"${action.query}\"...")
             }
             is RouteAction.GeneralChat -> {
                 scope.launch {
                     isThinking = true
-                    val reply = LlamaBridge.chat(context, text, pipeline.top3)
+                    val reply = LlamaBridge.chat(context, text, pipeline.top5)
                     isThinking = false
-                    messages += ChatMessage(false, reply ?: "Type a product request like "jacket under 100" or tap Get Brain to enable offline AI chat.")
+                    messages += ChatMessage(false, reply ?: "Try asking \"shoes under 40 HKD\" or open ☰ Settings to download the Brain.")
                 }
             }
         }
@@ -282,19 +252,66 @@ $verdict")
         }
     }
 
-    Scaffold(
-        containerColor = BgDark,
-        topBar = {
-            Row(
-                modifier = Modifier.fillMaxWidth().background(CardDark).padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text("SmartShop AI", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
-                    Text("100 Scanned → Top 20 → Brain Top 3", color = AccentEmerald, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    fun exportCsv() {
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val file = File(dir, "smartshop_top100.csv")
+        val header = "Rank,Marketplace,Title,EffectiveHKD,Sales,Score,Durability\n"
+        val rows = pipeline.top100.mapIndexed { i, c ->
+            "${i + 1},${c.marketplace.displayName},\"${c.title.replace("\"", "'")}\",${c.effectiveCostHkd.toInt()},${c.salesVolume ?: 0},${c.finalScore.toInt()},${c.durabilityHint}"
+        }.joinToString("\n")
+        file.writeText(header + rows)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(share, "Export Top 100 CSV"))
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(drawerContainerColor = CardDark, modifier = Modifier.width(270.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("SmartShop AI v7.0", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+                    Text("Top 100 → Brain Top 5", color = AccentEmerald, fontSize = 12.sp)
+                    Spacer(Modifier.height(14.dp))
+                    AppFolder.entries.forEach { folder ->
+                        val selected = currentFolder == folder
+                        NavigationDrawerItem(
+                            label = { Text("${folder.icon}  ${folder.title}", color = TextPrimary, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+                            selected = selected,
+                            onClick = {
+                                currentFolder = folder
+                                scope.launch { drawerState.close() }
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = Color(0xFF312E81), unselectedContainerColor = Color.Transparent),
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = { exportCsv() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("📤 Export Top 100 CSV", color = AccentEmerald, fontSize = 12.sp)
+                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            }
+        }
+    ) {
+        Scaffold(
+            containerColor = BgDark,
+            topBar = {
+                Row(
+                    modifier = Modifier.fillMaxWidth().background(CardDark).padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                        Text("☰", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(currentFolder.title, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Text("7-Factor • Top 100 → Brain Top 5", color = AccentEmerald, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                    }
                     val armed = SmartShopAccessibilityService.isBound
                     Surface(
                         shape = CircleShape,
@@ -304,232 +321,291 @@ $verdict")
                         }
                     ) {
                         Text(
-                            text = if (armed) "● Co-Pilot ON" else "● Co-Pilot OFF",
+                            text = if (armed) "● ON" else "● OFF",
                             color = if (armed) AccentEmerald else Color(0xFFFCA5A5),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                         )
                     }
+                    Spacer(Modifier.width(6.dp))
                     Surface(
                         shape = CircleShape,
                         color = CardElevated,
-                        modifier = Modifier.clickable { scope.launch { ModelManager.downloadResumable(context) } }
+                        modifier = Modifier.clickable { currentFolder = AppFolder.SETTINGS }
                     ) {
                         Text(
-                            text = if (ModelManager.isModelReady(context)) "🧠 Ready" else "⬇ Brain",
-                            color = TextPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-            }
-        }
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding).padding(12.dp)) {
-            // Store Selector Bar (Taobao, Amazon, Flipkart, Pinduoduo)
-            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Marketplace.entries.forEach { mp ->
-                    val active = mp in selectedStores
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (active) AccentIndigo else CardDark,
-                        border = BorderStroke(1.dp, if (active) Color(0xFF818CF8) else Color(0xFF334155)),
-                        modifier = Modifier.clickable {
-                            if (active && selectedStores.size > 1) selectedStores.remove(mp)
-                            else if (!active) selectedStores.add(mp)
-                        }
-                    ) {
-                        Text(
-                            text = if (active) "✓ ${mp.displayName}" else mp.displayName,
-                            color = TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (activeCardVisa) Color(0xFF064E3B) else CardDark,
-                    modifier = Modifier.clickable { activeCardVisa = !activeCardVisa }
-                ) {
-                    Text("Visa -5%", color = if (activeCardVisa) AccentEmerald else TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-                }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (useTeluguVoice) Color(0xFF312E81) else CardDark,
-                    modifier = Modifier.clickable { useTeluguVoice = !useTeluguVoice }
-                ) {
-                    Text(if (useTeluguVoice) "Mic: తె" else "Mic: EN", color = TextPrimary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            // Pipeline Status Banner
-            Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isScanning) "⚡ $statusText" else "Pipeline: ${pipeline.totalScanned} scanned • Top ${pipeline.top20.size} • Vault ${receipts.size}",
-                            color = TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = if (ModelManager.isModelReady(context)) "🧠" else "⬇",
+                            fontSize = 13.sp,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                         )
-                        Text("$modelState${if (isThinking) " • Brain analyzing Top 20…" else ""}", color = TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (modelProgress in 0.01f..0.99f) {
-                            LinearProgressIndicator(progress = { modelProgress }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), color = AccentEmerald)
-                        }
-                    }
-                    if (isScanning) {
-                        TextButton(onClick = { SmartShopAccessibilityService.stopScan() }) { Text("Stop", color = Color(0xFFF87171), fontWeight = FontWeight.Bold) }
-                    } else if (pipeline.top20.isNotEmpty()) {
-                        Row {
-                            TextButton(onClick = { blindBuyOnly = !blindBuyOnly }) { Text(if (blindBuyOnly) "Top 3" else "#1 Only", color = AccentEmerald, fontSize = 11.sp) }
-                            TextButton(onClick = { showTop20Drawer = !showTop20Drawer }) { Text("Top 20 (${pipeline.top20.size})", color = Color(0xFF93C5FD), fontSize = 11.sp) }
-                        }
                     }
                 }
             }
-
-            // Hero Top-3 Visual Podium
-            if (displayedWinners.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    itemsIndexed(displayedWinners) { idx, c ->
-                        val medalColor = when (idx) { 0 -> AccentAmber; 1 -> Color(0xFFCBD5E1); else -> Color(0xFFD97706) }
-                        val medalTitle = when (idx) { 0 -> "🏆 #1 WINNER"; 1 -> "🥈 #2 RUNNER-UP"; else -> "🥉 #3 VALUE" }
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = CardElevated,
-                            border = BorderStroke(1.dp, if (idx == 0) AccentEmerald else Color(0xFF334155)),
-                            modifier = Modifier.width(if (blindBuyOnly) 340.dp else 290.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                    Text("$medalTitle • ${c.marketplace.displayName}", color = medalColor, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
-                                    Text("${c.finalScore.toInt()}/100", color = AccentEmerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        ) { padding ->
+            Box(modifier = Modifier.fillMaxSize().padding(padding).padding(12.dp)) {
+                when (currentFolder) {
+                    AppFolder.HOME -> {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            // Store selector chips
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Marketplace.entries.forEach { mp ->
+                                    val active = mp in selectedStores
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (active) AccentIndigo else CardDark,
+                                        border = BorderStroke(1.dp, if (active) Color(0xFF818CF8) else Color(0xFF334155)),
+                                        modifier = Modifier.clickable {
+                                            if (active && selectedStores.size > 1) selectedStores.remove(mp)
+                                            else if (!active) selectedStores.add(mp)
+                                        }
+                                    ) {
+                                        Text(if (active) "✓ ${mp.displayName}" else mp.displayName, color = TextPrimary, fontSize = 12.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
+                                    }
                                 }
-                                Spacer(Modifier.height(4.dp))
-                                Text(c.title, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Spacer(Modifier.height(4.dp))
-                                Text("HK$${c.effectiveCostHkd.toInt()} effective • ${c.salesVolume ?: "N/A"} sold • ${c.durabilityHint}", color = AccentEmerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                Spacer(Modifier.height(6.dp))
-                                SleekScoreBar("Price", c.priceScore, Color(0xFF10B981))
-                                SleekScoreBar("Sales", c.salesScore, Color(0xFF3B82F6))
-                                SleekScoreBar("Trust", c.trustScore, Color(0xFFF59E0B))
-                                SleekScoreBar("Safety", c.safetyScore, Color(0xFF8B5CF6))
-                                Spacer(Modifier.height(6.dp))
-                                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    FilledTonalButton(
-                                        onClick = {
-                                            val targetUrl = c.productUrl ?: "https://s.taobao.com/search?q=${Uri.encode(c.title)}"
-                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) }
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-                                    ) { Text("Open", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                                    TextButton(onClick = {
-                                        val qZh = IntelligenceSuite.askSellerZh(c.title, "${c.currencySymbol}${c.totalPrice}")
-                                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("AskZH", qZh))
-                                        Toast.makeText(context, "Copied Chinese check!", Toast.LENGTH_SHORT).show()
-                                    }) { Text("Ask ZH", color = TextPrimary, fontSize = 11.sp) }
-                                    TextButton(onClick = {
-                                        scope.launch { db.dao().saveReceipt(ReceiptVaultEntity(title = c.title, marketplace = c.marketplace.name, paidHkd = c.effectiveCostHkd)) }
-                                        Toast.makeText(context, "Saved to Receipt Vault!", Toast.LENGTH_SHORT).show()
-                                    }) { Text("Bought", color = TextPrimary, fontSize = 11.sp) }
-                                    TextButton(onClick = {
-                                        tts?.speak("$medalTitle. ${c.title}. Effective price HK ${c.effectiveCostHkd.toInt()} dollars.", TextToSpeech.QUEUE_FLUSH, null, null)
-                                    }) { Text("Read", color = TextPrimary, fontSize = 11.sp) }
+                            }
+
+                            Spacer(Modifier.height(8.dp))
+
+                            // Compact Pipeline Banner
+                            Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
+                                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (isScanning) "⚡ $statusText" else "${pipeline.totalScanned} scanned • Top ${pipeline.top100.size} scored • Top ${pipeline.top5.size}",
+                                            color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text("$modelState${if (isThinking) " • Brain ranking Top 100…" else ""}", color = TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    if (isScanning) {
+                                        TextButton(onClick = { SmartShopAccessibilityService.stopScan() }) { Text("Stop", color = Color(0xFFF87171), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                    } else if (pipeline.top100.isNotEmpty()) {
+                                        TextButton(onClick = { currentFolder = AppFolder.TOP_100 }) { Text("All ${pipeline.top100.size}", color = AccentEmerald, fontSize = 11.sp) }
+                                    }
+                                }
+                            }
+
+                            // Hero Top-5 Visual Podium
+                            if (pipeline.top5.isNotEmpty()) {
+                                Spacer(Modifier.height(8.dp))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                    itemsIndexed(pipeline.top5) { idx, c ->
+                                        val badge = when (idx) { 0 -> "🏆 #1"; 1 -> "🥈 #2"; 2 -> "🥉 #3"; else -> "#${idx + 1}" }
+                                        Surface(
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = CardElevated,
+                                            border = BorderStroke(1.dp, if (idx == 0) AccentEmerald else Color(0xFF334155)),
+                                            modifier = Modifier.width(290.dp)
+                                        ) {
+                                            Column(modifier = Modifier.padding(12.dp)) {
+                                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text("$badge • ${c.marketplace.displayName}", color = if (idx == 0) AccentAmber else TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                                                    Text("${c.finalScore.toInt()}/100", color = AccentEmerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                }
+                                                Text(c.title, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 4.dp))
+                                                Text("HK$${c.effectiveCostHkd.toInt()} • ${c.salesVolume ?: "N/A"} sold • ${c.durabilityHint}", color = AccentEmerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                Spacer(Modifier.height(4.dp))
+                                                ScoreBar("Price", c.priceScore, Color(0xFF10B981))
+                                                ScoreBar("Sales", c.salesScore, Color(0xFF3B82F6))
+                                                ScoreBar("Trust", c.trustScore, Color(0xFFF59E0B))
+                                                ScoreBar("Safety", c.safetyScore, Color(0xFF8B5CF6))
+                                                ScoreBar("Value", c.valueScore, Color(0xFF06B6D4))
+                                                ScoreBar("Returns", c.returnSafetyScore, Color(0xFFEC4899))
+                                                ScoreBar("Speed", c.shippingSpeedScore, Color(0xFF22C55E))
+                                                Spacer(Modifier.height(4.dp))
+                                                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    FilledTonalButton(
+                                                        onClick = { SmartShopAccessibilityService.openProductNative(context, c.marketplace, c.title, c.itemId, c.productUrl) },
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                                                    ) { Text("Open App", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                                    TextButton(onClick = {
+                                                        if (c.id !in compareIds && compareIds.size < 3) compareIds.add(c.id)
+                                                        Toast.makeText(context, "Added to Compare (${compareIds.size}/3)", Toast.LENGTH_SHORT).show()
+                                                    }) { Text("Compare", color = TextPrimary, fontSize = 11.sp) }
+                                                    TextButton(onClick = {
+                                                        val qZh = IntelligenceSuite.askSellerZh(c.title, "${c.currencySymbol}${c.totalPrice}")
+                                                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("AskZH", qZh))
+                                                        Toast.makeText(context, "Copied Chinese check!", Toast.LENGTH_SHORT).show()
+                                                    }) { Text("Ask ZH", color = TextPrimary, fontSize = 11.sp) }
+                                                    TextButton(onClick = {
+                                                        scope.launch { db.dao().saveReceipt(ReceiptVaultEntity(title = c.title, marketplace = c.marketplace.name, paidHkd = c.effectiveCostHkd)) }
+                                                        Toast.makeText(context, "Saved to Vault!", Toast.LENGTH_SHORT).show()
+                                                    }) { Text("Bought", color = TextPrimary, fontSize = 11.sp) }
+                                                    TextButton(onClick = { tts?.speak("$badge. ${c.title}. Effective HK ${c.effectiveCostHkd.toInt()} dollars.", TextToSpeech.QUEUE_FLUSH, null, null) }) { Text("Read", color = TextPrimary, fontSize = 11.sp) }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(8.dp))
+
+                            // Chat stream
+                            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(messages) { msg ->
+                                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = if (msg.isUser) Alignment.CenterEnd else Alignment.CenterStart) {
+                                        Box(
+                                            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(
+                                                if (msg.isUser) Brush.horizontalGradient(listOf(AccentIndigo, Color(0xFF4F46E5)))
+                                                else Brush.horizontalGradient(listOf(CardDark, CardElevated))
+                                            ).padding(10.dp)
+                                        ) { Text(msg.text, color = TextPrimary, fontSize = 13.sp) }
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(8.dp))
+
+                            // Bottom command bar
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    shape = CircleShape, color = CardElevated,
+                                    modifier = Modifier.size(44.dp).clickable {
+                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (useTeluguVoice) "te-IN" else "en-IN")
+                                        }
+                                        runCatching { voiceLauncher.launch(intent) }.onFailure { Toast.makeText(context, "Voice unavailable", Toast.LENGTH_SHORT).show() }
+                                    }
+                                ) { Box(contentAlignment = Alignment.Center) { Text("🎤", fontSize = 17.sp) } }
+                                OutlinedTextField(
+                                    value = input, onValueChange = { input = it },
+                                    placeholder = { Text("shoes under 40 HKD, phone kavali...", color = TextMuted, fontSize = 13.sp) },
+                                    modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(14.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary, focusedBorderColor = AccentEmerald, unfocusedBorderColor = Color(0xFF334155))
+                                )
+                                Button(
+                                    onClick = { sendMessage(input) }, shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = AccentEmerald, contentColor = BgDark),
+                                    modifier = Modifier.height(50.dp)
+                                ) { Text("Go", fontWeight = FontWeight.ExtraBold) }
+                            }
+                        }
+                    }
+
+                    AppFolder.TOP_100 -> {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            itemsIndexed(pipeline.top100) { i, c ->
+                                Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
+                                    Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("#${i + 1} [${c.marketplace.displayName}] ${c.title}", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("HK$${c.effectiveCostHkd.toInt()} • ${c.salesVolume ?: 0} sold • ${c.finalScore.toInt()} pts", color = AccentEmerald, fontSize = 11.sp)
+                                        }
+                                        TextButton(onClick = { SmartShopAccessibilityService.openProductNative(context, c.marketplace, c.title, c.itemId, c.productUrl) }) {
+                                            Text("Open", color = AccentEmerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            // Expandable Top 20 Shortlist (what was sent to the Brain)
-            if (showTop20Drawer && pipeline.top20.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp)) {
-                    LazyColumn(modifier = Modifier.padding(8.dp)) {
-                        itemsIndexed(pipeline.top20) { i, item ->
-                            Text(
-                                text = "#${i + 1} [${item.marketplace.displayName}] HK$${item.effectiveCostHkd.toInt()} • ${item.title.take(42)} (${item.finalScore.toInt()} pts)",
-                                color = if (i < 3) AccentEmerald else TextMuted,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(vertical = 2.dp)
-                            )
+                    AppFolder.COMPARE -> {
+                        val chosen = pipeline.top100.filter { it.id in compareIds }
+                        if (chosen.isEmpty()) {
+                            Text("Tap 'Compare' on up to 3 items in Command Center to compare them side-by-side.", color = TextMuted)
+                        } else {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(chosen) { c ->
+                                    Surface(shape = RoundedCornerShape(14.dp), color = CardElevated, modifier = Modifier.width(240.dp)) {
+                                        Column(modifier = Modifier.padding(12.dp)) {
+                                            Text(c.marketplace.displayName, color = AccentEmerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text(c.title, color = TextPrimary, fontSize = 12.sp, maxLines = 2)
+                                            Text("HK$${c.effectiveCostHkd.toInt()} • Score ${c.finalScore.toInt()}/100", color = AccentAmber, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            Spacer(Modifier.height(6.dp))
+                                            ScoreBar("Price", c.priceScore, Color(0xFF10B981))
+                                            ScoreBar("Sales", c.salesScore, Color(0xFF3B82F6))
+                                            ScoreBar("Trust", c.trustScore, Color(0xFFF59E0B))
+                                            ScoreBar("Safety", c.safetyScore, Color(0xFF8B5CF6))
+                                            ScoreBar("Value", c.valueScore, Color(0xFF06B6D4))
+                                            ScoreBar("Returns", c.returnSafetyScore, Color(0xFFEC4899))
+                                            ScoreBar("Speed", c.shippingSpeedScore, Color(0xFF22C55E))
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-            }
 
-            Spacer(Modifier.height(8.dp))
-
-            // Assistant Conversation Stream
-            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(messages) { msg ->
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = if (msg.isUser) Alignment.CenterEnd else Alignment.CenterStart) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (msg.isUser) Brush.horizontalGradient(listOf(AccentIndigo, Color(0xFF4F46E5)))
-                                    else Brush.horizontalGradient(listOf(CardDark, CardElevated))
-                                )
-                                .padding(11.dp)
-                        ) {
-                            Text(text = msg.text, color = TextPrimary, fontSize = 13.sp)
+                    AppFolder.BOM -> {
+                        val parts = IntelligenceSuite.buildProjectBom(bomInput)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = bomInput, onValueChange = { bomInput = it }, label = { Text("Project Goal") }, modifier = Modifier.fillMaxWidth())
+                            parts.forEach { (part, note) ->
+                                Surface(shape = RoundedCornerShape(10.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(part, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(note, color = AccentEmerald, fontSize = 11.sp)
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-            }
 
-            Spacer(Modifier.height(8.dp))
-
-            // Bottom Command Bar (Voice Mic + Input + Send)
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    shape = CircleShape,
-                    color = CardElevated,
-                    modifier = Modifier.size(46.dp).clickable {
-                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (useTeluguVoice) "te-IN" else "en-IN")
+                    AppFolder.VAULT -> {
+                        if (receipts.isEmpty()) Text("No purchases saved yet. Tap 'Bought' on any Top-5 card.", color = TextMuted)
+                        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(receipts) { r ->
+                                Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text("${r.marketplace} • HK$${r.paidHkd.toInt()}", color = AccentEmerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text(r.title, color = TextPrimary, fontSize = 13.sp, maxLines = 2)
+                                        TextButton(onClick = {
+                                            val msg = IntelligenceSuite.draftDisputeMessage(r.title, "item issue", if (useTeluguVoice) "te" else "en")
+                                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Dispute", msg))
+                                            Toast.makeText(context, "Copied dispute draft!", Toast.LENGTH_SHORT).show()
+                                        }) { Text("Copy Dispute Draft", color = AccentAmber, fontSize = 11.sp) }
+                                    }
+                                }
+                            }
                         }
-                        runCatching { voiceLauncher.launch(intent) }.onFailure { Toast.makeText(context, "Voice unavailable", Toast.LENGTH_SHORT).show() }
                     }
-                ) {
-                    Box(contentAlignment = Alignment.Center) { Text("🎤", fontSize = 18.sp) }
-                }
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    placeholder = { Text("shoes under 40 HKD, jacket under 100...", color = TextMuted, fontSize = 13.sp) },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedBorderColor = AccentEmerald,
-                        unfocusedBorderColor = Color(0xFF334155)
-                    )
-                )
-                Button(
-                    onClick = { sendMessage(input) },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentEmerald, contentColor = BgDark),
-                    modifier = Modifier.height(52.dp)
-                ) {
-                    Text("Go", fontWeight = FontWeight.ExtraBold)
+
+                    AppFolder.ALERTS -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                if (activeQuery.isNotBlank()) {
+                                    scope.launch { db.dao().saveAlert(PriceAlertEntity(query = activeQuery, targetHkd = activeMaxHkd ?: 100.0, marketplacesCsv = selectedStores.joinToString(",") { it.name })) }
+                                    Toast.makeText(context, "Saved alert!", Toast.LENGTH_SHORT).show()
+                                }
+                            }) { Text("Save Alert for Current Query") }
+                            alerts.forEach { a ->
+                                Surface(shape = RoundedCornerShape(10.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text("🔔 ${a.query} ≤ HK$${a.targetHkd.toInt()}", color = TextPrimary, fontWeight = FontWeight.Bold)
+                                        Text(a.marketplacesCsv, color = TextMuted, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    AppFolder.SETTINGS -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("On-Device AI Brain (Qwen2.5-0.5B Q4_0)", color = TextPrimary, fontWeight = FontWeight.Bold)
+                                    Text(modelState, color = TextMuted, fontSize = 12.sp)
+                                    if (modelProgress in 0.01f..0.99f) LinearProgressIndicator(progress = { modelProgress }, modifier = Modifier.fillMaxWidth(), color = AccentEmerald)
+                                    Button(onClick = { scope.launch { ModelManager.downloadResumable(context) } }) {
+                                        Text(if (ModelManager.isModelReady(context)) "Re-verify Brain" else "Download Brain (350 MB)")
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = activeCardVisa, onClick = { activeCardVisa = !activeCardVisa }, label = { Text("Visa 5%") })
+                                FilterChip(selected = activeCardAlipay, onClick = { activeCardAlipay = !activeCardAlipay }, label = { Text("AlipayHK 3%") })
+                                FilterChip(selected = fastDeliveryOnly, onClick = { fastDeliveryOnly = !fastDeliveryOnly }, label = { Text("Fast Ship") })
+                            }
+                            FilterChip(selected = useTeluguVoice, onClick = { useTeluguVoice = !useTeluguVoice }, label = { Text(if (useTeluguVoice) "Voice: Telugu (తె)" else "Voice: English (EN)") })
+                        }
+                    }
                 }
             }
         }

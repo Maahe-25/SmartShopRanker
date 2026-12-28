@@ -40,9 +40,18 @@ object IntelligenceSuite {
             val salesScore = c.salesVolume?.let { (log10(it + 1.0) / 4.0).coerceIn(0.15, 1.0).toFloat() } ?: 0.30f
             val trustScore = c.rating?.let { (it / 5.0).coerceIn(0.2, 1.0).toFloat() } ?: 0.68f
             val safetyScore = ((100 - risk) / 100.0).coerceIn(0.0, 1.0).toFloat()
+            val valueScore = ((salesScore * 0.65f) + (priceScore * 0.35f)).coerceIn(0.15f, 1.0f)
+            val returnSafetyScore = if (hits.any { it.contains("No returns", true) }) 0.25f else 0.92f
+            val shippingSpeedScore = when {
+                c.marketplace == Marketplace.AMAZON || c.marketplace == Marketplace.FLIPKART -> 0.95f
+                c.title.contains("香港") || c.title.contains("HK", true) || c.title.contains("包邮") -> 0.82f
+                else -> 0.60f
+            }
 
-            val speedBonus = if (onlyFastDelivery && (c.marketplace == Marketplace.AMAZON || c.marketplace == Marketplace.FLIPKART)) 8.0 else 0.0
-            val finalScore = (((priceScore * 35f) + (salesScore * 30f) + (trustScore * 15f) + (safetyScore * 20f)).toDouble() + speedBonus).coerceIn(0.0, 100.0)
+            val speedBonus = if (onlyFastDelivery && shippingSpeedScore >= 0.82f) 6.0 else 0.0
+            val weighted = (priceScore * 22f) + (salesScore * 22f) + (trustScore * 12f) +
+                (safetyScore * 18f) + (valueScore * 10f) + (returnSafetyScore * 8f) + (shippingSpeedScore * 8f)
+            val finalScore = (weighted.toDouble() + speedBonus).coerceIn(0.0, 100.0)
 
             val durability = when {
                 c.title.contains("warranty", true) || c.title.contains("保修") || c.title.contains("heavyweight", true) || c.title.contains("300g", true) -> "Heavy-Duty"
@@ -57,6 +66,9 @@ object IntelligenceSuite {
                 salesScore = salesScore,
                 trustScore = trustScore,
                 safetyScore = safetyScore,
+                valueScore = valueScore,
+                returnSafetyScore = returnSafetyScore,
+                shippingSpeedScore = shippingSpeedScore,
                 riskTier = tier,
                 trafficLight = light,
                 redFlagReasons = hits,
@@ -64,9 +76,9 @@ object IntelligenceSuite {
             )
         }.sortedByDescending { it.finalScore }
 
-        val top20 = valid.take(20)
-        val top3 = top20.take(3)
-        return PipelineResult(rawPool.size, rejected, top20, top3, medianHkd)
+        val top100 = valid.take(100)
+        val top5 = top100.take(5)
+        return PipelineResult(rawPool.size, rejected, top100, top5, medianHkd)
     }
 
     fun askSellerZh(title: String, priceText: String): String =
