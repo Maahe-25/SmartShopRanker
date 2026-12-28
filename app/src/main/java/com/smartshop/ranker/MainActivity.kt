@@ -208,7 +208,7 @@ fun SmartShopExecutiveDashboard() {
 
     val messages = remember {
         mutableStateListOf(
-            ChatMessage(false, "Ready. Tell me what you want (e.g., "shoes under 40 HKD" or "jacket under 100"). I will scan up to 100 listings, filter scams, rank the Top 20, and use your on-device Brain to pick the Top 3.")
+            ChatMessage(false, "Ready. Tell me what you want (e.g., \"shoes under 40 HKD\" or \"jacket under 100\"). I will scan up to 100 listings, filter scams, rank the Top 20, and use your on-device Brain to pick the Top 3.")
         )
     }
 
@@ -221,7 +221,7 @@ fun SmartShopExecutiveDashboard() {
             isThinking = false
             brainVerdict = verdict
             if (verdict != null) {
-                messages += ChatMessage(false, "🧠 Brain Top-3 Decision:
+                messages += ChatMessage(false, "🧠 Brain Top-3 Decision:\n$verdict")
 $verdict")
             } else {
                 messages += ChatMessage(false, "Top 3 visual podium is ready above! (Tap Get Brain in the top bar for AI reasoning commentary.)")
@@ -243,9 +243,7 @@ $verdict")
             }
             is RouteAction.BuildBom -> {
                 val parts = IntelligenceSuite.buildProjectBom(action.goal)
-                messages += ChatMessage(false, "🔧 Project BOM:
-" + parts.joinToString("
-") { "• ${it.first} (${it.second})" })
+                messages += ChatMessage(false, "🔧 Project BOM:\n" + parts.joinToString("\n") { "• ${it.first} (${it.second})" })
             }
             is RouteAction.StartAutonomousScan -> {
                 activeQuery = action.query
@@ -261,14 +259,14 @@ $verdict")
                 scope.launch { db.dao().clearItems() }
                 SmartShopAccessibilityService.startAutonomousScan(action.query, targets, targetTotal = 100)
                 val bText = action.maxHkd?.let { " ≤ HK$${it.toInt()}" } ?: ""
-                messages += ChatMessage(false, "Launching autonomous 100-item hunt across ${targets.joinToString(" + ") { it.displayName }} for "${action.query}"$bText...")
+                messages += ChatMessage(false, "Launching autonomous 100-item hunt across ${targets.joinToString(" + ") { it.displayName }} for \"${action.query}\"$bText...")
             }
             is RouteAction.GeneralChat -> {
                 scope.launch {
                     isThinking = true
                     val reply = LlamaBridge.chat(context, text, pipeline.top3)
                     isThinking = false
-                    messages += ChatMessage(false, reply ?: "Type a product request like "jacket under 100" or tap Get Brain to enable offline AI chat.")
+                    messages += ChatMessage(false, reply ?: "Type a product request like \"jacket under 100\" or tap Get Brain to enable offline AI chat.")
                 }
             }
         }
