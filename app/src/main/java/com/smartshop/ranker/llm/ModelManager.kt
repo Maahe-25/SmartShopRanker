@@ -18,7 +18,6 @@ object ModelManager {
 
     private val _state = MutableStateFlow("Rules-only (Download Brain in Settings)")
     val state: StateFlow<String> = _state
-
     private val _progress = MutableStateFlow(0f)
     val progress: StateFlow<Float> = _progress
 
@@ -27,10 +26,7 @@ object ModelManager {
 
     suspend fun downloadResumable(context: Context) = withContext(Dispatchers.IO) {
         val free = StatFs(context.filesDir.absolutePath).availableBytes
-        if (free < MIN_FREE_BYTES) {
-            _state.value = "Need 700 MB free"
-            return@withContext
-        }
+        if (free < MIN_FREE_BYTES) { _state.value = "Need 700 MB free"; return@withContext }
         val partFile = File(context.filesDir, "$MODEL_FILENAME.part")
         val target = modelFile(context)
         val existingBytes = if (partFile.exists()) partFile.length() else 0L

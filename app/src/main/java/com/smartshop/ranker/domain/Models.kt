@@ -7,6 +7,13 @@ enum class Marketplace(val displayName: String, val defaultCurrency: String, val
     PINDUODUO("Pinduoduo", "¥", listOf("com.xunmeng.pinduoduo"))
 }
 
+enum class VoiceLanguage(val label: String, val shortCode: String, val bcp47: String) {
+    ENGLISH("English (EN)", "EN", "en-IN"),
+    TELUGU("Telugu (తె)", "TE", "te-IN"),
+    CHINESE("Chinese (中文)", "ZH", "zh-HK"),
+    GERMAN("German (DE)", "DE", "de-DE")
+}
+
 enum class ShoppingPriority(val label: String, val shortTag: String) {
     BALANCED("Balanced", "Balanced"),
     LOWEST_COST("Lowest Cost", "Low $"),
@@ -19,9 +26,9 @@ enum class AgentPhase(val label: String) {
     IDLE("Ready"),
     LISTENING("Listening..."),
     PERCEPTION("Layer 1: Parsing Intent..."),
-    STRATEGY("Layer 2: Planning Search..."),
-    EXECUTING("Layer 3: Scanning & Capturing Links..."),
-    SYNTHESIS("Layer 4: Adversarial Trust Check...")
+    STRATEGY("Layer 2: Multi-Agent Planning..."),
+    EXECUTING("Layer 3: Scanning & Deep-Links..."),
+    SYNTHESIS("Layer 4: Zero-Trust Audit...")
 }
 
 enum class RiskTier { LOW, MED, HIGH, BLOCK }
@@ -29,12 +36,18 @@ enum class TrafficLight { GREEN, YELLOW, RED }
 
 enum class AppFolder(val title: String, val icon: String) {
     HOME("Assistant Hub", "🏠"),
+    FEED("Proactive Feed", "⚡"),
+    IDEAS("10 Life Upgrades", "💡"),
+    APPROVALS("Approvals Queue", "✅"),
     CHATBOT("Co-Pilot Debate", "💬"),
+    CART("Universal Cart", "🛒"),
+    HK_LOCAL("HK Local Hub", "🇭🇰"),
     TOP_100("Top 100 Pool", "📊"),
     COMPARE("AI Compare", "⚖️"),
     BOM("Project Planner", "🔧"),
-    VAULT("Receipt & Disputes", "🧾"),
+    VAULT("Vault & Disputes", "🧾"),
     ALERTS("Price Sentinel", "🔔"),
+    SECURITY("Security & Guardrails", "🛡️"),
     SETTINGS("Settings & Risk", "⚙️")
 }
 
@@ -85,3 +98,47 @@ data class PipelineResult(
 )
 
 data class ChatMessage(val isUser: Boolean, val text: String, val timestamp: Long = System.currentTimeMillis())
+
+data class ShadowCheckoutPlan(
+    val itemCount: Int,
+    val subtotalHkd: Double,
+    val estimatedDiscountHkd: Double,
+    val totalHkd: Double,
+    val virtualCardToken: String,
+    val requiresHitlApproval: Boolean,
+    val approvalReason: String,
+    val confirmationCode: String,
+    val payloadSummary: String
+)
+
+data class LifeUpgradeItem(
+    val oldHabit: String,
+    val upgradeName: String,
+    val searchQuery: String,
+    val targetHkd: Double,
+    val whyBetter: String
+)
+
+data class ProactiveFeedCard(
+    val id: String,
+    val category: String,
+    val title: String,
+    val detail: String,
+    val actionLabel: String,
+    val actionQuery: String
+)
+
+data class ApprovalRequest(
+    val id: String,
+    val type: String,
+    val summary: String,
+    val riskLevel: String,
+    val status: String = "PENDING"
+)
+
+data class HkLocalConnector(
+    val name: String,
+    val category: String,
+    val description: String,
+    val url: String
+)

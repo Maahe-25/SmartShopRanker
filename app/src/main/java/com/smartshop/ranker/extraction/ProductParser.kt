@@ -59,7 +59,6 @@ object ProductParser {
         val (currency, price) = parsePrice(joined) ?: return null
         if (price <= 0.0) return null
 
-        // Isolate title by stripping prices, sales counts, and rating badges BEFORE length checks
         val title = lines.asSequence()
             .map { line ->
                 cleanTitle(line)
@@ -76,13 +75,9 @@ object ProductParser {
 
         val hkd = estimateHkd(currency, price)
         return ProductCandidate(
-            keyword = keyword,
-            marketplace = marketplace,
-            title = title,
+            keyword = keyword, marketplace = marketplace, title = title,
             currencySymbol = currency.ifBlank { marketplace.defaultCurrency },
-            totalPrice = price,
-            landedCostHkd = hkd,
-            effectiveCostHkd = hkd,
+            totalPrice = price, landedCostHkd = hkd, effectiveCostHkd = hkd,
             rating = ratingRegex.find(joined)?.groupValues?.getOrNull(1)?.toDoubleOrNull(),
             salesVolume = parseSales(joined),
             productUrl = urlRegex.find(joined)?.value,
@@ -106,13 +101,8 @@ object ProductParser {
         val title = cleaned.lines().map { it.trim() }.filter { it.length >= 6 && !it.startsWith("http", true) }.maxByOrNull { it.length } ?: cleaned.take(80)
         val hkd = estimateHkd(currency, price)
         return ProductCandidate(
-            keyword = keyword,
-            marketplace = mp,
-            title = title.take(120),
-            currencySymbol = currency,
-            totalPrice = price,
-            landedCostHkd = hkd,
-            effectiveCostHkd = hkd,
+            keyword = keyword, marketplace = mp, title = title.take(120),
+            currencySymbol = currency, totalPrice = price, landedCostHkd = hkd, effectiveCostHkd = hkd,
             rating = ratingRegex.find(cleaned)?.groupValues?.getOrNull(1)?.toDoubleOrNull(),
             salesVolume = parseSales(cleaned),
             productUrl = urlRegex.find(cleaned)?.value,

@@ -17,14 +17,13 @@ object IntelligenceSuite {
         activeCards: List<CardPerk>,
         maxHkdBudget: Double? = null,
         priority: ShoppingPriority = ShoppingPriority.BALANCED,
-        riskTolerance: Float = 0.5f, // 0f = strict safety, 1f = aggressive lowest price
+        riskTolerance: Float = 0.5f,
         shippingBufferHkd: Double = 0.0,
         dutyPercent: Double = 0.0
     ): PipelineResult {
         if (rawPool.isEmpty()) return PipelineResult(0, 0, emptyList(), emptyList(), 0.0, priority, "No items scanned yet.")
         val prices = rawPool.map { it.landedCostHkd.takeIf { p -> p > 0 } ?: it.totalPrice }.sorted()
         val medianHkd = prices[prices.size / 2]
-
         val bestNetDiscountPct = activeCards.maxOfOrNull { it.cashbackPercent - it.fxFeePercent } ?: 0.0
 
         val baseWeights = when (priority) {
@@ -34,7 +33,6 @@ object IntelligenceSuite {
             ShoppingPriority.MAX_SAFETY -> floatArrayOf(10f, 14f, 16f, 32f, 6f, 18f, 4f)
             ShoppingPriority.BEST_RATED -> floatArrayOf(10f, 30f, 28f, 12f, 8f, 7f, 5f)
         }
-        // Apply Risk Tolerance Slider shift
         val safetyShift = (0.5f - riskTolerance) * 16f
         val wPrice = (baseWeights[0] - safetyShift).coerceAtLeast(5f)
         val wSales = baseWeights[1]
@@ -52,17 +50,11 @@ object IntelligenceSuite {
             val packCount = detectPackCount(c.title)
             val unitPrice = effective / packCount
 
-            if (maxHkdBudget != null && effective > maxHkdBudget) {
-                rejected++
-                return@mapNotNull null
-            }
-
+            if (maxHkdBudget != null && effective > maxHkdBudget) { rejected++; return@mapNotNull null }
             val (tier, risk, hits) = ScamRules.evaluate(c.title, basePrice, medianHkd, c.salesVolume, c.rating)
-            if (tier == RiskTier.BLOCK || (riskTolerance < 0.25f && tier == RiskTier.HIGH)) {
-                rejected++
-                return@mapNotNull null
-            }
+            if (tier == RiskTier.BLOCK || (riskTolerance < 0.25f && tier == RiskTier.HIGH)) { rejected++; return@mapNotNull null }
 
+            val hasLink = !c.productUrl.isNullOrBlank() || !c.itemId.isNullOrBlank()
             val light = when (tier) {
                 RiskTier.LOW -> TrafficLight.GREEN
                 RiskTier.MED -> TrafficLight.YELLOW
@@ -80,63 +72,31 @@ object IntelligenceSuite {
                 c.title.contains("香港") || c.title.contains("HK", true) || c.title.contains("包邮") -> 0.85f
                 else -> 0.58f
             }
+            val forensicScore = if (hits.isNotEmpty()) 0.48f else if ((c.salesVolume ?: 0) >= 500) 0.91f else 0.76f
+            val sustainabilityScore = if (c.title.contains("heavyweight", true) || c.title.contains("cotton", true)) 0.88f else 0.70f
 
-            // Forensic Seller Score (dropship/fake-volume heuristic)
-            val forensicScore = when {
-                hits.isNotEmpty() -> 0.48f
-                (c.salesVolume ?: 0) >= 1000 && c.rating == null -> 0.72f
-                (c.salesVolume ?: 0) >= 500 -> 0.91f
-                else -> 0.76f
-            }
-
-            // Product Lifecycle & Sustainability Index
-            val sustainabilityScore = when {
-                c.title.contains("heavyweight", true) || c.title.contains("cotton", true) || c.title.contains("300g", true) || c.title.contains("pure", true) -> 0.88f
-                c.title.contains("disposable", true) || c.title.contains("thin", true) -> 0.42f
-                else -> 0.70f
-            }
-
+            val linkBoost = if (hasLink) 8.0 else 0.0
             val finalScore = (
-                (priceScore * wPrice) +
-                (salesScore * wSales) +
-                (trustScore * wTrust) +
-                (safetyScore * wSafety) +
-                (valueScore * wValue) +
-                (returnSafetyScore * wReturn) +
-                (shippingSpeedScore * wSpeed)
+                (priceScore * wPrice) + (salesScore * wSales) + (trustScore * wTrust) +
+                (safetyScore * wSafety) + (valueScore * wValue) + (returnSafetyScore * wReturn) +
+                (shippingSpeedScore * wSpeed) + linkBoost
             ).toDouble().coerceIn(0.0, 100.0)
 
-            val durability = when {
-                sustainabilityScore >= 0.85f -> "Heavy-Duty"
-                (c.salesVolume ?: 0) >= 2000 && (c.rating ?: 0.0) >= 4.7 -> "Proven Best"
-                else -> "Verified"
-            }
-
             c.copy(
-                effectiveCostHkd = effective,
-                unitPriceHkd = unitPrice,
-                packCount = packCount,
-                hasDirectLink = !c.productUrl.isNullOrBlank() || !c.itemId.isNullOrBlank(),
-                finalScore = finalScore,
-                priceScore = priceScore,
-                salesScore = salesScore,
-                trustScore = trustScore,
-                safetyScore = safetyScore,
-                valueScore = valueScore,
-                returnSafetyScore = returnSafetyScore,
-                shippingSpeedScore = shippingSpeedScore,
-                forensicScore = forensicScore,
-                sustainabilityScore = sustainabilityScore,
-                riskTier = tier,
-                trafficLight = light,
-                redFlagReasons = hits,
-                durabilityHint = durability
+                effectiveCostHkd = effective, unitPriceHkd = unitPrice, packCount = packCount,
+                hasDirectLink = hasLink, finalScore = finalScore,
+                priceScore = priceScore, salesScore = salesScore, trustScore = trustScore,
+                safetyScore = safetyScore, valueScore = valueScore, returnSafetyScore = returnSafetyScore,
+                shippingSpeedScore = shippingSpeedScore, forensicScore = forensicScore,
+                sustainabilityScore = sustainabilityScore, riskTier = tier, trafficLight = light,
+                redFlagReasons = hits, durabilityHint = if (sustainabilityScore >= 0.85f) "Heavy-Duty" else "Verified"
             )
-        }.sortedByDescending { it.finalScore }
+        }.sortedWith(compareByDescending<ProductCandidate> { it.hasDirectLink }.thenByDescending { it.finalScore })
 
         val top100 = valid.take(100)
         val top5 = top100.take(5)
-        val report = "Layer 4 Report: ${rawPool.size} scanned, $rejected blocked/over-budget, median HK$${medianHkd.toInt()}, net card discount ${"%.1f".format(bestNetDiscountPct)}%."
+        val linkedCount = top5.count { it.hasDirectLink }
+        val report = "Layer 4 Report: ${rawPool.size} scanned, $rejected blocked, $linkedCount/5 Top picks have direct product links."
         return PipelineResult(rawPool.size, rejected, top100, top5, medianHkd, priority, report)
     }
 
@@ -146,6 +106,7 @@ object IntelligenceSuite {
     fun draftDisputeMessage(title: String, issue: String, lang: String): String = when (lang) {
         "zh" -> "你好，我收到的【${title.take(24)}】有问题：$issue。请协助退货退款或补发，谢谢。"
         "te" -> "హలో, నేను తీసుకున్న '${title.take(24)}' లో సమస్య ఉంది: $issue. దయచేసి రీఫండ్ లేదా రీప్లేస్‌మెంట్ చేయండి."
+        "de" -> "Hallo, der Artikel '${title.take(24)}' hat ein Problem: $issue. Bitte helfen Sie mit einer Rückerstattung oder Ersatz."
         else -> "Hello, the item '${title.take(28)}' I received has an issue: $issue. Please assist with a return/refund or replacement."
     }
 
@@ -156,28 +117,17 @@ object IntelligenceSuite {
         val g = goal.lowercase()
         return when {
             g.contains("drone") || g.contains("quadcopter") -> listOf(
-                "Flight Controller (F405/F722)" to "~HK$180 (check gyro & BEC)",
-                "4-in-1 Brushless ESC (35A-45A)" to "~HK$210 (match motor amps)",
-                "Brushless Motors (4x 2306/1404)" to "~HK$260 (match battery S-rating)",
-                "5-inch / 3-inch Carbon Frame" to "~HK$110",
-                "LiPo Battery + Balance Charger" to "~HK$190"
+                "Flight Controller (F405/F722)" to "~HK$180",
+                "4-in-1 Brushless ESC (35A-45A)" to "~HK$210",
+                "Brushless Motors (4x 2306/1404)" to "~HK$260",
+                "5-inch / 3-inch Carbon Frame" to "~HK$110"
             )
-            g.contains("esp32") && (g.contains("cam") || g.contains("camera")) -> listOf(
-                "ESP32-S3-CAM Dev Board (OV2640)" to "~HK$48 (3.3V logic, check PSRAM)",
-                "USB-C Data Sync Cable (1m)" to "~HK$12 (must support data lines)",
-                "Dupont Jumper Wires (40pcs F-F)" to "~HK$8",
-                "5V 2A Regulated Power Supply" to "~HK$18"
+            g.contains("esp32") -> listOf(
+                "ESP32-S3-CAM Dev Board (OV2640)" to "~HK$48",
+                "USB-C Data Sync Cable (1m)" to "~HK$12",
+                "Dupont Jumper Wires (40pcs F-F)" to "~HK$8"
             )
-            g.contains("esp32") || g.contains("arduino") || g.contains("microcontroller") -> listOf(
-                "Microcontroller Dev Board (USB-C)" to "~HK$35 (3.3V GPIO)",
-                "Breadboard 830-Point + Jumpers" to "~HK$16",
-                "Sensor / Relay Starter Kit" to "~HK$42 (verify 3.3V compatibility)"
-            )
-            else -> listOf(
-                goal.take(32) to "Primary item",
-                "Protective Case / Carry Pouch" to "~HK$22",
-                "Spare Cable / Maintenance Accessory" to "~HK$15"
-            )
+            else -> listOf(goal.take(32) to "Primary item", "Protective Case" to "~HK$22")
         }
     }
 }

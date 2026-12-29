@@ -1,4 +1,5 @@
 -keep class com.smartshop.ranker.memory.** { *; }
+-keep class com.smartshop.ranker.security.** { *; }
 -keepclasseswithmembernames class com.smartshop.ranker.llm.LlamaBridge {
     native <methods>;
 }

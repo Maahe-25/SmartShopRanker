@@ -16,9 +16,7 @@ object ScamRules {
     )
 
     fun evaluate(title: String, landedHkd: Double, medianHkd: Double, salesVolume: Int?, rating: Double?): Triple<RiskTier, Int, List<String>> {
-        var score = 0
-        val hits = mutableListOf<String>()
-        var blocked = false
+        var score = 0; val hits = mutableListOf<String>(); var blocked = false
         for (r in rules) {
             if (r.regex.containsMatchIn(title)) {
                 score += r.riskPoints; hits += r.label

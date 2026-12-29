@@ -20,6 +20,17 @@ data class ScannedItemEntity(
     val capturedAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "cart_items")
+data class CartItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val marketplace: String,
+    val title: String,
+    val effectiveCostHkd: Double,
+    val productUrl: String?,
+    val itemId: String?,
+    val addedAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "price_history")
 data class PriceHistoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -69,6 +80,15 @@ interface SmartShopDao {
     suspend fun clearItems()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addToCart(item: CartItemEntity)
+
+    @Query("SELECT * FROM cart_items ORDER BY addedAt DESC")
+    fun observeCart(): Flow<List<CartItemEntity>>
+
+    @Query("DELETE FROM cart_items WHERE id = :id")
+    suspend fun removeFromCart(id: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPriceSnapshot(snapshot: PriceHistoryEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -85,8 +105,8 @@ interface SmartShopDao {
 }
 
 @Database(
-    entities = [ScannedItemEntity::class, PriceHistoryEntity::class, ReceiptVaultEntity::class, PriceAlertEntity::class],
-    version = 3,
+    entities = [ScannedItemEntity::class, CartItemEntity::class, PriceHistoryEntity::class, ReceiptVaultEntity::class, PriceAlertEntity::class],
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -94,7 +114,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
         fun getInstance(context: Context): AppDatabase = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "smartshop_v110.db")
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "smartshop_v130.db")
                 .fallbackToDestructiveMigration().build().also { INSTANCE = it }
         }
     }

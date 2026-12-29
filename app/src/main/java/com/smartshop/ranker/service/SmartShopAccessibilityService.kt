@@ -42,6 +42,9 @@ class SmartShopAccessibilityService : AccessibilityService() {
         @Volatile var isBound: Boolean = false
         @Volatile var currentKeyword: String = ""
 
+        private val _isBoundFlow = MutableStateFlow(false)
+        val isBoundFlow: StateFlow<Boolean> = _isBoundFlow
+
         private val _statusText = MutableStateFlow("Ready")
         val statusText: StateFlow<String> = _statusText
 
@@ -95,9 +98,11 @@ class SmartShopAccessibilityService : AccessibilityService() {
                 Marketplace.PINDUODUO -> "https://mobile.yangkeduo.com/search_result.html?search_key=$q"
             }
 
-            (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(
-                ClipData.newPlainText("SmartShopQuery", safeQuery)
-            )
+            runCatching {
+                (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(
+                    ClipData.newPlainText("SmartShopQuery", safeQuery)
+                )
+            }
 
             val installedPkg = mp.packageNames.firstOrNull { context.packageManager.getLaunchIntentForPackage(it) != null }
             if (installedPkg != null) {
@@ -122,6 +127,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         isBound = true
+        _isBoundFlow.value = true
         _statusText.value = "Co-Pilot Armed"
     }
 
@@ -131,9 +137,11 @@ class SmartShopAccessibilityService : AccessibilityService() {
         _scannedCount.value = 0
         currentKeyword = query
 
-        (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(
-            ClipData.newPlainText("SmartShopQuery", query)
-        )
+        runCatching {
+            (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(
+                ClipData.newPlainText("SmartShopQuery", query)
+            )
+        }
 
         scanJob = scope.launch {
             val dao = AppDatabase.getInstance(applicationContext).dao()
@@ -176,10 +184,10 @@ class SmartShopAccessibilityService : AccessibilityService() {
                         }
                     }
 
-                    // Capture direct links for top 3 items while still on Taobao
+                    // Capture exact direct links for Top 5 items while still on Taobao
                     if (mp == Marketplace.TAOBAO && isActive) {
-                        _statusText.value = "Capturing direct product links..."
-                        val topTitles = dao.getTopTitlesForKeyword(query, limit = 3)
+                        _statusText.value = "Capturing direct links for Top 5..."
+                        val topTitles = dao.getTopTitlesForKeyword(query, limit = 5)
                         for (t in topTitles) {
                             if (!isActive) break
                             captureDirectLinkFromTopCard(mp, t, dao)
@@ -203,16 +211,16 @@ class SmartShopAccessibilityService : AccessibilityService() {
         mp: Marketplace,
         targetTitle: String,
         dao: com.smartshop.ranker.memory.SmartShopDao
-    ) {
-        if (mp != Marketplace.TAOBAO) return
-        val root = rootInActiveWindow ?: return
-        val match = findNodeContainingText(root, targetTitle.take(14)) ?: return
+    ) = runCatching {
+        if (mp != Marketplace.TAOBAO) return@runCatching
+        val root = rootInActiveWindow ?: return@runCatching
+        val match = findNodeContainingText(root, targetTitle.trim().take(8)) ?: return@runCatching
         val rect = Rect()
         match.getBoundsInScreen(rect)
-        if (rect.isEmpty) return
+        if (rect.isEmpty) return@runCatching
 
         tapAt(rect.exactCenterX(), rect.exactCenterY())
-        delay(1700)
+        delay(1900)
 
         val shareNode = rootInActiveWindow?.let {
             findNodeContainingText(it, "Share") ?: findNodeContainingText(it, "分享")
@@ -220,22 +228,22 @@ class SmartShopAccessibilityService : AccessibilityService() {
         if (shareNode != null) {
             val sRect = Rect()
             shareNode.getBoundsInScreen(sRect)
-            tapAt(sRect.exactCenterX(), sRect.exactCenterY())
-            delay(850)
-
+            if (!sRect.isEmpty) {
+                tapAt(sRect.exactCenterX(), sRect.exactCenterY())
+                delay(1000)
+            }
             val copyNode = rootInActiveWindow?.let {
-                findNodeContainingText(it, "Copy link")
-                    ?: findNodeContainingText(it, "复制链接")
-                    ?: findNodeContainingText(it, "Copy")
+                findNodeContainingText(it, "Copy link") ?: findNodeContainingText(it, "复制链接") ?: findNodeContainingText(it, "Copy")
             }
             if (copyNode != null) {
                 val cRect = Rect()
                 copyNode.getBoundsInScreen(cRect)
-                tapAt(cRect.exactCenterX(), cRect.exactCenterY())
-                delay(500)
-
-                val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
-                    ?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                if (!cRect.isEmpty) {
+                    tapAt(cRect.exactCenterX(), cRect.exactCenterY())
+                    delay(600)
+                }
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val clip = runCatching { cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }.getOrDefault("")
                 val urlMatch = Regex("https?://[^\\s\\u4e00-\\u9fa5]+").find(clip)?.value
                 val idMatch = Regex("(?:[?&]id=|item\\.htm\\?id=)(\\d{8,16})").find(clip)?.groupValues?.getOrNull(1)
                 if (urlMatch != null || idMatch != null) {
@@ -244,7 +252,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
             }
         }
         performGlobalAction(GLOBAL_ACTION_BACK)
-        delay(650)
+        delay(700)
     }
 
     private fun findNodeContainingText(node: AccessibilityNodeInfo?, needle: String): AccessibilityNodeInfo? {
@@ -257,44 +265,33 @@ class SmartShopAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun tapAt(x: Float, y: Float) {
+    private fun tapAt(x: Float, y: Float) = runCatching {
         val path = Path().apply { moveTo(x, y) }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 80))
-            .build()
-        dispatchGesture(gesture, null, null)
+        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 80)).build(), null, null)
     }
 
     private fun returnToSmartShop() {
         val returnIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP
-            )
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         } ?: return
-
         val started = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 val opts = ActivityOptions.makeBasic()
-                    .setPendingIntentCreatorBackgroundActivityStartMode(
-                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                    )
+                    .setPendingIntentCreatorBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
                 startActivity(returnIntent, opts.toBundle())
             } else {
                 startActivity(returnIntent)
             }
             true
         }.getOrDefault(false)
-
         if (!started) {
             performGlobalAction(GLOBAL_ACTION_HOME)
             runCatching { startActivity(returnIntent) }
         }
     }
 
-    private fun tryFillSearchInput(query: String) {
-        val root = rootInActiveWindow ?: return
+    private fun tryFillSearchInput(query: String) = runCatching {
+        val root = rootInActiveWindow ?: return@runCatching
         fun findEditable(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             if (node == null) return null
             if (node.isEditable) return node
@@ -311,14 +308,16 @@ class SmartShopAccessibilityService : AccessibilityService() {
     private suspend fun runOcrScreenshot(mp: Marketplace, query: String, dao: com.smartshop.ranker.memory.SmartShopDao) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val deferred = CompletableDeferred<Bitmap?>()
-        takeScreenshot(Display.DEFAULT_DISPLAY, ocrExecutor, object : TakeScreenshotCallback {
-            override fun onSuccess(result: ScreenshotResult) {
-                val bmp = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
-                result.hardwareBuffer.close()
-                deferred.complete(bmp)
-            }
-            override fun onFailure(errorCode: Int) { deferred.complete(null) }
-        })
+        runCatching {
+            takeScreenshot(Display.DEFAULT_DISPLAY, ocrExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(result: ScreenshotResult) {
+                    val bmp = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                    result.hardwareBuffer.close()
+                    deferred.complete(bmp)
+                }
+                override fun onFailure(errorCode: Int) { deferred.complete(null) }
+            })
+        }.onFailure { deferred.complete(null) }
         val bmp = withTimeoutOrNull(2200) { deferred.await() } ?: return
         runCatching {
             val softBmp = bmp.copy(Bitmap.Config.ARGB_8888, false)
@@ -333,27 +332,8 @@ class SmartShopAccessibilityService : AccessibilityService() {
             }
             val parsed = ProductParser.parseScreenBlocks(blocks, mp, query)
             for (c in parsed) {
-                dao.insertItem(
-                    ScannedItemEntity(
-                        keyword = query,
-                        marketplace = c.marketplace.name,
-                        title = c.title,
-                        currencySymbol = c.currencySymbol,
-                        totalPrice = c.totalPrice,
-                        landedCostHkd = c.landedCostHkd,
-                        rating = c.rating,
-                        salesVolume = c.salesVolume,
-                        productUrl = c.productUrl,
-                        itemId = c.itemId
-                    )
-                )
-                dao.insertPriceSnapshot(
-                    PriceHistoryEntity(
-                        itemKey = c.itemId ?: c.title.take(28),
-                        marketplace = c.marketplace.name,
-                        landedHkd = c.landedCostHkd
-                    )
-                )
+                dao.insertItem(ScannedItemEntity(keyword = query, marketplace = c.marketplace.name, title = c.title, currencySymbol = c.currencySymbol, totalPrice = c.totalPrice, landedCostHkd = c.landedCostHkd, rating = c.rating, salesVolume = c.salesVolume, productUrl = c.productUrl, itemId = c.itemId))
+                dao.insertPriceSnapshot(PriceHistoryEntity(itemKey = c.itemId ?: c.title.take(28), marketplace = c.marketplace.name, landedHkd = c.landedCostHkd))
             }
         }
     }
@@ -365,7 +345,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
         _statusText.value = "Stopped"
     }
 
-    private fun performScrollDown() {
+    private fun performScrollDown() = runCatching {
         val dm = resources.displayMetrics
         val x = dm.widthPixels * 0.5f
         val path = Path().apply {
@@ -400,20 +380,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
         val dao = AppDatabase.getInstance(applicationContext).dao()
         scope.launch {
             for (c in candidates) {
-                dao.insertItem(
-                    ScannedItemEntity(
-                        keyword = kw,
-                        marketplace = c.marketplace.name,
-                        title = c.title,
-                        currencySymbol = c.currencySymbol,
-                        totalPrice = c.totalPrice,
-                        landedCostHkd = c.landedCostHkd,
-                        rating = c.rating,
-                        salesVolume = c.salesVolume,
-                        productUrl = c.productUrl,
-                        itemId = c.itemId
-                    )
-                )
+                dao.insertItem(ScannedItemEntity(keyword = kw, marketplace = c.marketplace.name, title = c.title, currencySymbol = c.currencySymbol, totalPrice = c.totalPrice, landedCostHkd = c.landedCostHkd, rating = c.rating, salesVolume = c.salesVolume, productUrl = c.productUrl, itemId = c.itemId))
             }
             _scannedCount.value = dao.countForKeyword(kw)
         }
@@ -436,6 +403,7 @@ class SmartShopAccessibilityService : AccessibilityService() {
         cancelScan()
         ocrExecutor.shutdown()
         isBound = false
+        _isBoundFlow.value = false
         instance = null
         super.onDestroy()
     }
