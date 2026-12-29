@@ -15,10 +15,10 @@ object AgentSecurityGateway {
     private val dangerousPatterns = listOf(
         Regex("(?i)<script[^>]*>.*?</script>"),
         Regex("(?i)javascript:"),
-        Regex("(?i)ignore\s+previous\s+instructions"),
-        Regex("(?i)system\s*:\s*override"),
-        Regex("(?i)exec\s*\(|eval\s*\(|runtime\.getruntime"),
-        Regex("(?i)transfer\s+all|send\s+password|export\s+cookies")
+        Regex("(?i)ignore\\s+previous\\s+instructions"),
+        Regex("(?i)system\\s*:\\s*override"),
+        Regex("(?i)exec\\s*\\(|eval\\s*\\(|runtime\\.getruntime"),
+        Regex("(?i)transfer\\s+all|send\\s+password|export\\s+cookies")
     )
     private val rng = SecureRandom()
 
