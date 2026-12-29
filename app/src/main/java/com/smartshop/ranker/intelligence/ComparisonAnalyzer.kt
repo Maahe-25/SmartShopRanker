@@ -50,17 +50,38 @@ object ComparisonAnalyzer {
     }
 
     fun defendRanking(top5: List<ProductCandidate>, question: String): String {
-        if (top5.size < 2) return "Scan at least 2 items so I can compare and defend the ranking."
+        val lower = question.lowercase().trim()
+
+        // 1. Always answer general conversation, greetings, and buying discussions even with 0 scanned items
+        if (lower.contains("only for comparison") || lower.contains("can you talk") || lower.contains("discuss") || lower.contains("what can you do")) {
+            return "I'm here for a real two-way chat—not just comparisons. Ask me about budgets, trade-offs, durability, or tell me what you're planning to buy (like \"shoes under 30 HKD\"). For full offline open-ended AI replies, download the Qwen2.5-0.5B Brain via the ⬇ icon in the top bar."
+        }
+        if (lower.matches(Regex(".*\\b(hi|hello|hey|good morning|good evening)\\b.*")) && !lower.contains("why") && !lower.contains("under")) {
+            return "Hey! What are you thinking of buying today? Share the item and your budget—we can talk through options or I can scan Taobao, Amazon, Flipkart, or Pinduoduo for you."
+        }
+        if (lower.contains("planning") || lower.contains("thinking of buying") || lower.contains("should i buy") || lower.contains("what do you think")) {
+            return if (top5.isEmpty()) {
+                "Good plan. Tell me your target item and budget (for example, \"shoes under 30 HKD\"), and I'll filter out low-rating or decoy listings, check landed cost, and shortlist the top 5 so we can discuss them here."
+            } else {
+                "From your current scan, #1 (${top5[0].title.take(28)}) is the strongest overall pick at HK$${top5[0].effectiveCostHkd.toInt()} (${top5[0].finalScore.toInt()}/100). Want to weigh it against #2 or adjust your priority?"
+            }
+        }
+
+        // 2. Compare/defend rankings once items are scanned
+        if (top5.size < 2) {
+            return "I don't have 2 scanned items yet to compare side-by-side. Tell me what to hunt (like \"shoes under 30 HKD\"), or download the Brain in Settings (⬇) for open-ended offline chat."
+        }
         val a = top5[0]; val b = top5[1]
-        val lower = question.lowercase()
         val priceDiff = (b.effectiveCostHkd - a.effectiveCostHkd).toInt()
         return when {
             lower.contains("why") ->
-                "I ranked #1 (${a.title.take(26)}, ${a.finalScore.toInt()}/100) ahead of #2 (${b.title.take(26)}, ${b.finalScore.toInt()}/100) because #1 has ${a.salesVolume ?: 0} sold vs ${b.salesVolume ?: 0}, forensic trust ${(a.forensicScore * 100).toInt()}%, and price diff HK$$priceDiff."
+                "I ranked #1 (${a.title.take(26)}, ${a.finalScore.toInt()}/100) ahead of #2 (${b.title.take(26)}, ${b.finalScore.toInt()}/100) because #1 has ${a.salesVolume ?: 0} sold vs ${b.salesVolume ?: 0}, forensic trust ${(a.forensicScore * 100).toInt()}%, and a price difference of HK$$priceDiff."
             lower.contains("cheap") ->
                 "Cheapest unit price in Top 5 is HK$${top5.minOf { it.unitPriceHkd }.toInt()}/unit."
+            lower.contains("safe") ->
+                "Safest pick is #${top5.indexOfFirst { it.id == top5.maxByOrNull { x -> x.safetyScore * 0.6f + x.forensicScore * 0.4f }?.id } + 1} with ${(top5.maxOf { it.forensicScore } * 100).toInt()}% forensic confidence."
             else ->
-                "Current #1 (${a.marketplace.displayName}) scores ${a.finalScore.toInt()}/100 at HK$${a.effectiveCostHkd.toInt()}${if (a.hasDirectLink) " with direct link" else ""}."
+                "Current #1 (${a.marketplace.displayName}) scores ${a.finalScore.toInt()}/100 at HK$${a.effectiveCostHkd.toInt()}${if (a.hasDirectLink) " with a direct product link" else ""}. Ask \"why #1 over #2?\", \"cheapest?\", or tell me a new budget to search."
         }
     }
 }

@@ -40,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.mlkit.vision.common.InputImage
@@ -60,7 +59,6 @@ import com.smartshop.ranker.security.AgentSecurityGateway
 import com.smartshop.ranker.service.SmartShopAccessibilityService
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
-import java.io.File
 import java.util.Locale
 
 private val BgDark = Color(0xFF0B1120)
@@ -79,7 +77,7 @@ class MainActivity : ComponentActivity() {
         handleIncomingShare(intent)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = BgDark, surface = CardDark, primary = AccentEmerald)) {
-                SmartShopV130App()
+                SmartShopV131App()
             }
         }
     }
@@ -131,7 +129,7 @@ private fun ScoreBar(label: String, value: Float, color: Color) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SmartShopV130App() {
+fun SmartShopV131App() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -203,12 +201,12 @@ fun SmartShopV130App() {
 
     val messages = remember {
         mutableStateListOf(
-            ChatMessage(false, "SmartShop AI v13.0 ready! Explore ⚡ Feed, 💡 10 Life Upgrades, ✅ Approvals, 🇭🇰 HK Local Hub, and direct-link-prioritized Top 5.")
+            ChatMessage(false, "SmartShop AI v13.1 ready! Direct links are now captured on scroll 0, and Co-Pilot Debate is fully conversational.")
         )
     }
     val debateMessages = remember {
         mutableStateListOf(
-            ChatMessage(false, "Co-Pilot Debate ready! Tap the 🎤 mic (EN/TE/ZH/DE) or type to question your Top 5.")
+            ChatMessage(false, "Co-Pilot Debate ready! Tap the 🎤 mic (EN/TE/ZH/DE) or type—ask about budgets, trade-offs, or your Top 5.")
         )
     }
 
@@ -284,7 +282,7 @@ fun SmartShopV130App() {
                 scope.launch { db.dao().clearItems() }
                 agentPhase = AgentPhase.EXECUTING
                 SmartShopAccessibilityService.startAutonomousScan(action.query, targets, targetTotal = 120)
-                messages += ChatMessage(false, "Layer 1 cleaned → \"${action.query}\" | Capturing Top 5 direct links...")
+                messages += ChatMessage(false, "Layer 1 cleaned → \"${action.query}\" | Capturing Top 5 direct links on scroll 0...")
             }
             is RouteAction.GeneralChat -> {
                 scope.launch {
@@ -322,7 +320,7 @@ fun SmartShopV130App() {
             ModalDrawerSheet(drawerContainerColor = CardDark, modifier = Modifier.width(275.dp)) {
                 LazyColumn(modifier = Modifier.statusBarsPadding().padding(12.dp)) {
                     item {
-                        Text("SmartShop AI v13.0", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+                        Text("SmartShop AI v13.1", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
                         Text("Life-Ops • Zero-Trust • Direct Links", color = AccentEmerald, fontSize = 10.sp)
                         Spacer(Modifier.height(8.dp))
                     }
@@ -733,7 +731,7 @@ fun SmartShopV130App() {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("🛡️ Active Security Guardrails (v13.0)", color = AccentEmerald, fontWeight = FontWeight.Bold)
+                                    Text("🛡️ Active Security Guardrails (v13.1)", color = AccentEmerald, fontWeight = FontWeight.Bold)
                                     Text("• Zero-Trust Schema Gateway: Active", color = TextPrimary, fontSize = 12.sp)
                                     Text("• Single-Use Virtual Tokens: VTOK-*", color = TextPrimary, fontSize = 12.sp)
                                     Text("• HITL Approval Limit: HK$${hitlThresholdHkd.toInt()}", color = TextPrimary, fontSize = 12.sp)

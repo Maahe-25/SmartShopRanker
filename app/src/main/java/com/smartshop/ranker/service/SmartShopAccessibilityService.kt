@@ -155,6 +155,19 @@ class SmartShopAccessibilityService : AccessibilityService() {
                     withContext(Dispatchers.Main) { tryFillSearchInput(query) }
                     delay(1400)
 
+                    // Capture direct links while the top results are actually on screen (scroll 0)
+                    if (mp == Marketplace.TAOBAO && isActive) {
+                        _statusText.value = "Capturing direct links from top results..."
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            runOcrScreenshot(mp, query, dao)
+                        }
+                        val topTitles = dao.getTopTitlesForKeyword(query, limit = 5)
+                        for (t in topTitles) {
+                            if (!isActive) break
+                            captureDirectLinkFromTopCard(mp, t, dao)
+                        }
+                    }
+
                     var scrolls = 0
                     val maxScrolls = 45
                     var storeCount = 0
@@ -181,16 +194,6 @@ class SmartShopAccessibilityService : AccessibilityService() {
                         } else {
                             stalledPasses = 0
                             lastCount = storeCount
-                        }
-                    }
-
-                    // Capture exact direct links for Top 5 items while still on Taobao
-                    if (mp == Marketplace.TAOBAO && isActive) {
-                        _statusText.value = "Capturing direct links for Top 5..."
-                        val topTitles = dao.getTopTitlesForKeyword(query, limit = 5)
-                        for (t in topTitles) {
-                            if (!isActive) break
-                            captureDirectLinkFromTopCard(mp, t, dao)
                         }
                     }
                 }
