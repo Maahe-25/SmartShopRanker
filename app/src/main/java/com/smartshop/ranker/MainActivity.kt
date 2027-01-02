@@ -201,7 +201,7 @@ fun SmartShopV131App() {
 
     val messages = remember {
         mutableStateListOf(
-            ChatMessage(false, "SmartShop AI v13.1 ready! Direct links are now captured on scroll 0, and Co-Pilot Debate is fully conversational.")
+            ChatMessage(false, "SmartShop AI v13.2 ready! Direct links are now captured on scroll 0, and Co-Pilot Debate is fully conversational.")
         )
     }
     val debateMessages = remember {
@@ -320,7 +320,7 @@ fun SmartShopV131App() {
             ModalDrawerSheet(drawerContainerColor = CardDark, modifier = Modifier.width(275.dp)) {
                 LazyColumn(modifier = Modifier.statusBarsPadding().padding(12.dp)) {
                     item {
-                        Text("SmartShop AI v13.1", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+                        Text("SmartShop AI v13.2", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
                         Text("Life-Ops • Zero-Trust • Direct Links", color = AccentEmerald, fontSize = 10.sp)
                         Spacer(Modifier.height(8.dp))
                     }
@@ -731,7 +731,7 @@ fun SmartShopV131App() {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("🛡️ Active Security Guardrails (v13.1)", color = AccentEmerald, fontWeight = FontWeight.Bold)
+                                    Text("🛡️ Active Security Guardrails (v13.2)", color = AccentEmerald, fontWeight = FontWeight.Bold)
                                     Text("• Zero-Trust Schema Gateway: Active", color = TextPrimary, fontSize = 12.sp)
                                     Text("• Single-Use Virtual Tokens: VTOK-*", color = TextPrimary, fontSize = 12.sp)
                                     Text("• HITL Approval Limit: HK$${hitlThresholdHkd.toInt()}", color = TextPrimary, fontSize = 12.sp)

@@ -71,16 +71,19 @@ class SmartShopAccessibilityService : AccessibilityService() {
             }
             val q = Uri.encode(safeQuery)
             val deepLinks = buildList {
+                // 1. Highest priority: exact Taobao item ID deep-link
                 if (mp == Marketplace.TAOBAO && !itemId.isNullOrBlank()) {
                     add("taobao://item.taobao.com/item.htm?id=$itemId")
                     add("tbopen://m.taobao.com/tbopen/index.html?action=ali.open.nav&module=h5&h5Url=${Uri.encode("https://item.taobao.com/item.htm?id=$itemId")}")
                 }
+                // 2. Next priority: exact product URL (supports m.tb.cn, e.tb.cn, item.taobao.com)
                 if (!productUrl.isNullOrBlank()) {
+                    add(productUrl)
                     if (mp == Marketplace.TAOBAO) {
                         add("tbopen://m.taobao.com/tbopen/index.html?action=ali.open.nav&module=h5&h5Url=${Uri.encode(productUrl)}")
                     }
-                    add(productUrl)
                 }
+                // 3. Fallback: search page only if no direct link was captured
                 when (mp) {
                     Marketplace.TAOBAO -> {
                         add("taobao://s.taobao.com/search?q=$q")
@@ -162,9 +165,9 @@ class SmartShopAccessibilityService : AccessibilityService() {
                             runOcrScreenshot(mp, query, dao)
                         }
                         val topTitles = dao.getTopTitlesForKeyword(query, limit = 5)
-                        for (t in topTitles) {
+                        for ((idx, t) in topTitles.withIndex()) {
                             if (!isActive) break
-                            captureDirectLinkFromTopCard(mp, t, dao)
+                            captureDirectLinkFromTopCard(mp, t, idx, dao)
                         }
                     }
 
@@ -213,49 +216,85 @@ class SmartShopAccessibilityService : AccessibilityService() {
     private suspend fun captureDirectLinkFromTopCard(
         mp: Marketplace,
         targetTitle: String,
+        slotIndex: Int,
         dao: com.smartshop.ranker.memory.SmartShopDao
     ) = runCatching {
         if (mp != Marketplace.TAOBAO) return@runCatching
-        val root = rootInActiveWindow ?: return@runCatching
-        val match = findNodeContainingText(root, targetTitle.trim().take(8)) ?: return@runCatching
-        val rect = Rect()
-        match.getBoundsInScreen(rect)
-        if (rect.isEmpty) return@runCatching
 
-        tapAt(rect.exactCenterX(), rect.exactCenterY())
-        delay(1900)
+        val dm = resources.displayMetrics
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val previousClip = runCatching { cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }.getOrDefault("")
 
+        // 1. Try accessibility node match first (first 6 clean alphanumeric/CJK chars)
+        val cleanNeedle = targetTitle.replace(Regex("[^A-Za-z0-9\\u4e00-\\u9fa5]"), "").take(6)
+        val root = rootInActiveWindow
+        val match = if (cleanNeedle.length >= 3) findNodeContainingText(root, cleanNeedle) else null
+
+        if (match != null) {
+            val rect = Rect()
+            match.getBoundsInScreen(rect)
+            if (!rect.isEmpty) {
+                tapAt(rect.exactCenterX(), rect.exactCenterY())
+            } else {
+                tapGridSlot(dm.widthPixels, dm.heightPixels, slotIndex)
+            }
+        } else {
+            // Coordinate fallback for Taobao 2-column search grid
+            tapGridSlot(dm.widthPixels, dm.heightPixels, slotIndex)
+        }
+
+        delay(2200)
+
+        // 2. Tap Share button (text/desc match, else top-right hotspot on Taobao PDP)
         val shareNode = rootInActiveWindow?.let {
-            findNodeContainingText(it, "Share") ?: findNodeContainingText(it, "分享")
+            findNodeContainingText(it, "Share")
+                ?: findNodeContainingText(it, "分享")
         }
         if (shareNode != null) {
             val sRect = Rect()
             shareNode.getBoundsInScreen(sRect)
-            if (!sRect.isEmpty) {
-                tapAt(sRect.exactCenterX(), sRect.exactCenterY())
-                delay(1000)
-            }
-            val copyNode = rootInActiveWindow?.let {
-                findNodeContainingText(it, "Copy link") ?: findNodeContainingText(it, "复制链接") ?: findNodeContainingText(it, "Copy")
-            }
-            if (copyNode != null) {
-                val cRect = Rect()
-                copyNode.getBoundsInScreen(cRect)
-                if (!cRect.isEmpty) {
-                    tapAt(cRect.exactCenterX(), cRect.exactCenterY())
-                    delay(600)
-                }
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                val clip = runCatching { cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }.getOrDefault("")
-                val urlMatch = Regex("https?://[^\\s\\u4e00-\\u9fa5]+").find(clip)?.value
-                val idMatch = Regex("(?:[?&]id=|item\\.htm\\?id=)(\\d{8,16})").find(clip)?.groupValues?.getOrNull(1)
-                if (urlMatch != null || idMatch != null) {
-                    dao.updateProductLink(targetTitle, urlMatch, idMatch)
-                }
+            if (!sRect.isEmpty) tapAt(sRect.exactCenterX(), sRect.exactCenterY())
+        } else {
+            tapAt(dm.widthPixels * 0.90f, dm.heightPixels * 0.08f)
+        }
+        delay(1200)
+
+        // 3. Tap "Copy link" / "复制链接" in the share sheet
+        val copyNode = rootInActiveWindow?.let {
+            findNodeContainingText(it, "Copy link")
+                ?: findNodeContainingText(it, "复制链接")
+                ?: findNodeContainingText(it, "Copy")
+        }
+        if (copyNode != null) {
+            val cRect = Rect()
+            copyNode.getBoundsInScreen(cRect)
+            if (!cRect.isEmpty) tapAt(cRect.exactCenterX(), cRect.exactCenterY())
+            delay(800)
+        }
+
+        // 4. Read clipboard and verify it actually changed to a Taobao URL / item ID
+        val newClip = runCatching { cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }.getOrDefault("")
+        if (newClip.isNotBlank() && newClip != previousClip) {
+            val urlMatch = Regex("https?://[^\\s\\u4e00-\\u9fa5]+").find(newClip)?.value
+            val idMatch = Regex("(?:[?&]id=|item\\.htm\\?id=)(\\d{8,16})").find(newClip)?.groupValues?.getOrNull(1)
+            if (urlMatch != null || idMatch != null) {
+                dao.updateProductLink(targetTitle, urlMatch, idMatch)
+                _statusText.value = "Captured direct link: ${idMatch ?: urlMatch?.take(24)}"
             }
         }
+
         performGlobalAction(GLOBAL_ACTION_BACK)
-        delay(700)
+        delay(800)
+    }
+
+    private fun tapGridSlot(widthPx: Int, heightPx: Int, slotIndex: Int) {
+        val (xFrac, yFrac) = when (slotIndex % 4) {
+            0 -> 0.25f to 0.35f
+            1 -> 0.75f to 0.35f
+            2 -> 0.25f to 0.72f
+            else -> 0.75f to 0.72f
+        }
+        tapAt(widthPx * xFrac, heightPx * yFrac)
     }
 
     private fun findNodeContainingText(node: AccessibilityNodeInfo?, needle: String): AccessibilityNodeInfo? {
